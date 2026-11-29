@@ -44,6 +44,8 @@ import {
 const GoodsInSection = lazy(() => import("./GoodsInSection"));
 const EPSILON = 0.000001;
 const MAX_INVOICE_LINES = 80;
+const MAX_BULK_ITEMS = 50;
+const MAX_BULK_ALLOCATIONS = 100;
 const localDay = (date = new Date()) => {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Europe/London",
@@ -185,6 +187,129 @@ const batchStatus = (batch, today) => {
       rank: 3,
     };
   return { key: "dated", label: dateLabel(date), tone: "neutral", rank: 4 };
+};
+// Bulk movements keep each item's measurement and consume named batches in
+// use-by order. Missing or unconfirmed dates are never eligible for usage.
+const bulkAvailability = (
+  item,
+  linked,
+  type,
+  choice,
+  today,
+  hasRecords = linked.length > 0,
+) => {
+  if (!item)
+    return {
+      available: 0,
+      eligible: [],
+      issue: "This item is no longer available.",
+    };
+  const unit = item.measurement || "unit";
+  if (!validQuantity(item.quantity, unit, true))
+    return {
+      available: 0,
+      eligible: [],
+      issue: "Review this item's stock balance first.",
+    };
+  if (!hasRecords) {
+    if (choice && choice !== "__auto__")
+      return {
+        available: 0,
+        eligible: [],
+        issue: "The selected batch is no longer available for this movement.",
+      };
+    return {
+      available: Number(item.quantity),
+      eligible: [],
+      legacy: true,
+      issue: Number(item.quantity) > 0 ? "" : "No stock remains for this item.",
+    };
+  }
+  const active = linked.filter(activeBatch);
+  const eligible = active
+    .filter(
+      (batch) =>
+        validQuantity(batchRemaining(batch), unit) &&
+        normaliseUnit(batch.measurement || unit) === normaliseUnit(unit) &&
+        (type === "waste" ||
+          !["expired", "missing", "review"].includes(
+            batchStatus(batch, today).key,
+          )),
+    )
+    .sort(batchSort);
+  const chosen =
+    choice && choice !== "__auto__"
+      ? eligible.filter((batch) => batch.id === choice)
+      : eligible;
+  const available = roundQuantity(
+    Math.min(
+      Number(item.quantity),
+      chosen.reduce((sum, batch) => sum + batchRemaining(batch), 0),
+    ),
+  );
+  return {
+    available,
+    eligible,
+    chosen,
+    legacy: false,
+    excluded: active.length - eligible.length,
+    issue:
+      available > 0
+        ? ""
+        : choice && choice !== "__auto__"
+          ? "The selected batch is no longer available for this movement."
+          : type === "usage"
+            ? "No available batch has a confirmed current date and matching measurement."
+            : "No available batch matches this item's measurement.",
+  };
+};
+const allocateBulkMovement = (
+  item,
+  linked,
+  type,
+  choice,
+  rawQuantity,
+  today,
+  hasRecords = linked.length > 0,
+) => {
+  const unit = item?.measurement || "unit";
+  if (
+    !item ||
+    !validQuantity(rawQuantity, unit) ||
+    Number(rawQuantity) > Number.MAX_SAFE_INTEGER
+  )
+    throw new Error(
+      `Enter a positive quantity for ${item?.name || "each item"}. Counted units must be whole numbers.`,
+    );
+  const quantity = roundQuantity(Number(rawQuantity));
+  const availability = bulkAvailability(
+    item,
+    linked,
+    type,
+    choice,
+    today,
+    hasRecords,
+  );
+  if (availability.issue)
+    throw new Error(`${item.name}: ${availability.issue}`);
+  if (quantity <= 0 || quantity > availability.available)
+    throw new Error(
+      `${item.name}: the quantity exceeds the stock available from the chosen batches. Check the latest balance.`,
+    );
+  if (availability.legacy) return [{ batch: null, quantity }];
+  let remaining = quantity;
+  const allocations = [];
+  for (const batch of availability.chosen) {
+    if (remaining <= 0) break;
+    const take = roundQuantity(Math.min(remaining, batchRemaining(batch)));
+    if (take > 0) allocations.push({ batch, quantity: take });
+    remaining = roundQuantity(remaining - take);
+  }
+  if (remaining > 0)
+    throw new Error(
+      `${item.name}: its batch balance changed. Review the quantity and try again.`,
+    );
+  return allocations;
 };
 const unitOptions = (settings, ...extra) =>
   Array.from(
@@ -355,6 +480,13 @@ export default function StockSection({ site, goBack, user }) {
   }));
   const [showClosed, setShowClosed] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [bulkSelection, setBulkSelection] = useState([]);
+  const [bulk, setBulk] = useState(null);
+  const stockFeedback = useRef(null);
+
+  useEffect(() => {
+    if (view === "bulk" && error) stockFeedback.current?.focus();
+  }, [error, view]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setToday(localDay()), 30000);
@@ -375,6 +507,8 @@ export default function StockSection({ site, goBack, user }) {
     setError("");
     setNotice("");
     setMovement(null);
+    setBulkSelection([]);
+    setBulk(null);
     setEntry(freshEntry(localDay()));
     setOcrRows([]);
     setOcrName("");
@@ -579,6 +713,308 @@ export default function StockSection({ site, goBack, user }) {
     source: "stock-section",
     ...data,
   });
+
+  const selectableBulkItems = filteredItems.filter(
+    (item) =>
+      validQuantity(item.quantity, item.measurement) &&
+      Number(item.quantity) > 0,
+  );
+  const selectedVisibleCount = selectableBulkItems.filter((item) =>
+    bulkSelection.includes(item.id),
+  ).length;
+  const changeBulkSelection = (ids) => {
+    if (!canWrite) return;
+    if (ids.length > MAX_BULK_ITEMS) {
+      setError(`Choose up to ${MAX_BULK_ITEMS} items for one bulk movement.`);
+      return;
+    }
+    setBulkSelection(ids);
+    setError("");
+  };
+  const toggleVisibleSelection = () => {
+    const ids = selectableBulkItems.map((item) => item.id);
+    changeBulkSelection(
+      selectedVisibleCount === ids.length
+        ? bulkSelection.filter((id) => !ids.includes(id))
+        : [...new Set([...bulkSelection, ...ids])],
+    );
+  };
+  const startBulk = (type) => {
+    if (!canWrite || !bulkSelection.length) return;
+    const selected = bulkSelection.map((id) => itemMap.get(id));
+    if (selected.some((item) => !item)) {
+      setError(
+        "A selected item was removed. Clear the selection and choose the current items.",
+      );
+      return;
+    }
+    const reason = wasteReasons[0] || "Other";
+    setBulk({
+      type,
+      reason,
+      notes: "",
+      rows: selected.map((item) => ({
+        itemId: item.id,
+        name: item.name,
+        measurement: item.measurement || "unit",
+        quantity: "",
+        batchId: "__auto__",
+        reason,
+        hadBatchRecords: batches.some((batch) => batch.stockItemId === item.id),
+      })),
+    });
+    setView("bulk");
+    setError("");
+    setNotice("");
+  };
+  const bulkRowInfo = (row) => {
+    const item = itemMap.get(row.itemId);
+    if (
+      item &&
+      normaliseUnit(item.measurement) !== normaliseUnit(row.measurement)
+    )
+      return {
+        available: 0,
+        eligible: [],
+        issue:
+          "This item's measurement changed. Remove it and select it again to review the new unit.",
+      };
+    const linked = batches.filter((batch) => batch.stockItemId === row.itemId);
+    return bulkAvailability(
+      item,
+      linked,
+      bulk.type,
+      row.batchId,
+      today,
+      row.hadBatchRecords || linked.length > 0,
+    );
+  };
+  const updateBulkRow = (itemId, field, value) => {
+    setBulk((old) => ({
+      ...old,
+      rows: old.rows.map((row) =>
+        row.itemId === itemId
+          ? {
+              ...row,
+              [field]: value,
+              ...(field === "batchId" ? { quantity: "" } : {}),
+            }
+          : row,
+      ),
+    }));
+    setError("");
+  };
+  const cancelBulk = () => {
+    if (busy) return;
+    setBulk(null);
+    setView("list");
+    setTab("inventory");
+    setError("");
+  };
+  const removeBulkRow = (id) => {
+    const rows = bulk.rows.filter((row) => row.itemId !== id);
+    setBulkSelection((old) => old.filter((itemId) => itemId !== id));
+    setError("");
+    if (rows.length) setBulk((old) => ({ ...old, rows }));
+    else cancelBulk();
+  };
+  const saveBulk = async (event) => {
+    event.preventDefault();
+    if (!bulk) return;
+    const draft = { ...bulk, rows: bulk.rows.map((row) => ({ ...row })) };
+    const operationId = crypto.randomUUID();
+    const saved = await action(
+      async () => {
+        if (
+          !["usage", "waste"].includes(draft.type) ||
+          !draft.rows.length ||
+          draft.rows.length > MAX_BULK_ITEMS ||
+          new Set(draft.rows.map((row) => row.itemId)).size !==
+            draft.rows.length
+        )
+          throw new Error(
+            `Choose between 1 and ${MAX_BULK_ITEMS} different items.`,
+          );
+        const reviewed = draft.rows.map((row) => {
+          const item = itemMap.get(row.itemId);
+          if (
+            !item ||
+            normaliseUnit(item.measurement) !== normaliseUnit(row.measurement)
+          )
+            throw new Error(
+              `${row.name}: this item's details changed. Remove it and select it again.`,
+            );
+          if (draft.type === "waste" && !row.reason.trim())
+            throw new Error(`Choose a waste reason for ${item.name}.`);
+          const linked = batches.filter(
+            (batch) => batch.stockItemId === row.itemId,
+          );
+          allocateBulkMovement(
+            item,
+            linked,
+            draft.type,
+            row.batchId,
+            row.quantity,
+            localDay(),
+            row.hadBatchRecords || linked.length > 0,
+          );
+          return {
+            ...row,
+            expectedQuantity: Number(item.quantity),
+            ref: doc(db, "stockItems", row.itemId),
+          };
+        });
+        // Refresh membership, then read item and batch balances in one transaction.
+        // A concurrent receipt changes the item balance and requires a new review.
+        const fresh = await getDocs(
+          query(collection(db, "stockBatches"), where("site", "==", site)),
+        );
+        const selectedIds = new Set(reviewed.map((row) => row.itemId));
+        const freshRecords = fresh.docs
+          .map((row) => ({ id: row.id, ...row.data() }))
+          .filter((batch) => selectedIds.has(batch.stockItemId));
+        const batchRefs = freshRecords
+          .filter(
+            (batch) =>
+              activeBatch(batch) ||
+              reviewed.some((row) => row.batchId === batch.id),
+          )
+          .map((batch) => doc(db, "stockBatches", batch.id));
+        if (reviewed.length + batchRefs.length > 400)
+          throw new Error(
+            "These items have too many active batches for one save. Choose fewer items and try again.",
+          );
+        await runTransaction(db, async (transaction) => {
+          const [itemSnapshots, batchSnapshots] = await Promise.all([
+            Promise.all(reviewed.map((row) => transaction.get(row.ref))),
+            Promise.all(batchRefs.map((ref) => transaction.get(ref))),
+          ]);
+          const liveBatches = batchSnapshots
+            .filter((snapshot) => snapshot.exists())
+            .map((snapshot) => {
+              const batch = { id: snapshot.id, ...snapshot.data() };
+              requireSite(batch, site, "Stock batch");
+              if (
+                freshRecords.find((original) => original.id === batch.id)
+                  ?.stockItemId !== batch.stockItemId
+              )
+                throw new Error(
+                  "A batch was reassigned while you were reviewing. Reopen the bulk movement.",
+                );
+              return batch;
+            });
+          const plans = reviewed.map((row, index) => {
+            const snapshot = itemSnapshots[index];
+            if (!snapshot.exists())
+              throw new Error(`${row.name}: this item has been removed.`);
+            const item = { id: snapshot.id, ...snapshot.data() };
+            requireSite(item, site, "Stock item");
+            if (
+              normaliseUnit(item.measurement) !== normaliseUnit(row.measurement)
+            )
+              throw new Error(
+                `${item.name}: the measurement changed. Reopen the bulk movement and check its quantity.`,
+              );
+            if (Number(item.quantity) !== row.expectedQuantity)
+              throw new Error(
+                `${item.name}: the stock balance changed during this save. Review the latest quantities and try again.`,
+              );
+            const allocations = allocateBulkMovement(
+              item,
+              liveBatches.filter((batch) => batch.stockItemId === item.id),
+              draft.type,
+              row.batchId,
+              row.quantity,
+              localDay(),
+              row.hadBatchRecords ||
+                freshRecords.some((batch) => batch.stockItemId === item.id),
+            );
+            return { row, item, allocations };
+          });
+          if (
+            plans.reduce((count, plan) => count + plan.allocations.length, 0) >
+            MAX_BULK_ALLOCATIONS
+          )
+            throw new Error(
+              `This selection spans more than ${MAX_BULK_ALLOCATIONS} batches. Choose fewer items or specific batches, then try again.`,
+            );
+          // Every row is validated before any writes are queued. All changes commit together.
+          for (const { row, item, allocations } of plans) {
+            transaction.update(row.ref, {
+              quantity: Math.max(
+                0,
+                roundQuantity(Number(item.quantity) - Number(row.quantity)),
+              ),
+              updatedAt: serverTimestamp(),
+            });
+            for (const allocation of allocations) {
+              const { batch, quantity } = allocation;
+              if (batch) {
+                const remaining = roundQuantity(
+                  batchRemaining(batch) - quantity,
+                );
+                transaction.update(doc(db, "stockBatches", batch.id), {
+                  quantityRemaining: Math.max(0, remaining),
+                  status: remaining <= 0 ? "closed" : "active",
+                  updatedAt: serverTimestamp(),
+                });
+              }
+              const price = batch?.price ?? item.price ?? null;
+              transaction.set(
+                doc(collection(db, "stockMovements")),
+                baseMovement(item, {
+                  type: draft.type,
+                  quantity,
+                  batchId: batch?.id || null,
+                  measurement: batch?.measurement || item.measurement || "unit",
+                  supplier: batch?.supplier || item.supplier || null,
+                  location: batch?.location || item.location || null,
+                  wasteReason: draft.type === "waste" ? row.reason : null,
+                  notes: draft.notes.trim() || null,
+                  source: batch ? "stock-section" : "legacy-unbatched",
+                  price,
+                  bulkOperationId: operationId,
+                  ...(batch?.deliveryId
+                    ? { deliveryId: batch.deliveryId }
+                    : {}),
+                }),
+              );
+              if (draft.type === "waste")
+                transaction.set(doc(collection(db, "wasteLogs")), {
+                  site,
+                  item: item.name,
+                  qty: quantity,
+                  unit: item.measurement || "unit",
+                  reason: row.reason,
+                  notes: draft.notes.trim() || "Recorded from bulk stock waste",
+                  estimatedCost:
+                    typeof price === "number" && Number.isFinite(price)
+                      ? Math.round(price * quantity * 100) / 100
+                      : null,
+                  stockItemId: item.id,
+                  stockBatchId: batch?.id || null,
+                  source: "stock-section",
+                  bulkOperationId: operationId,
+                  createdAt: serverTimestamp(),
+                  createdBy: actorName(user),
+                  createdByUid: actorId(user),
+                });
+            }
+          }
+        });
+      },
+      `Recorded bulk ${draft.type === "waste" ? "waste" : "usage"} for ${draft.rows.length} ${draft.rows.length === 1 ? "item" : "items"}.`,
+    );
+    if (saved) {
+      setBulk(null);
+      setBulkSelection([]);
+      setView("list");
+      setTab("inventory");
+      window.requestAnimationFrame(() =>
+        stockFeedback.current?.scrollIntoView({ block: "start" }),
+      );
+    }
+  };
 
   const postReceipts = async (receiptRows, goodsHeader = null) => {
     if (!receiptRows.length || receiptRows.length > MAX_INVOICE_LINES)
@@ -1368,6 +1804,68 @@ export default function StockSection({ site, goBack, user }) {
           placeholder="Search items, suppliers or locations…"
         />
       </label>
+      <section className="stk-bulk-toolbar" aria-label="Bulk stock actions">
+        <div>
+          <strong className="stk-bulk-count">
+            {bulkSelection.length
+              ? `${bulkSelection.length} selected`
+              : "Select items for a bulk movement"}
+          </strong>
+          {bulkSelection.some(
+            (id) => !filteredItems.some((item) => item.id === id),
+          ) && (
+            <p className="stk-small">
+              Includes selections outside this search.
+            </p>
+          )}
+          <label className="stk-check stk-select-visible">
+            <input
+              type="checkbox"
+              aria-label="Select all visible in-stock items"
+              disabled={!canWrite || !selectableBulkItems.length}
+              checked={
+                selectableBulkItems.length > 0 &&
+                selectedVisibleCount === selectableBulkItems.length
+              }
+              ref={(node) => {
+                if (node)
+                  node.indeterminate =
+                    selectedVisibleCount > 0 &&
+                    selectedVisibleCount < selectableBulkItems.length;
+              }}
+              onChange={toggleVisibleSelection}
+            />
+            Select visible in-stock items
+          </label>
+        </div>
+        <div className="stk-actions">
+          <Button
+            kind="primary"
+            onClick={() => startBulk("usage")}
+            disabled={!canWrite || !bulkSelection.length}
+          >
+            <FiMinus />
+            Bulk use
+          </Button>
+          <Button
+            kind="danger"
+            onClick={() => startBulk("waste")}
+            disabled={!canWrite || !bulkSelection.length}
+          >
+            <FiTrash2 />
+            Bulk waste
+          </Button>
+          {bulkSelection.length > 0 && (
+            <Button
+              kind="quiet"
+              onClick={() => changeBulkSelection([])}
+              disabled={busy}
+            >
+              Clear selection
+            </Button>
+          )}
+        </div>
+      </section>
       <div className="stk-list-meta stk-small">
         <span>
           {filteredItems.length} {filteredItems.length === 1 ? "item" : "items"}
@@ -1398,12 +1896,37 @@ export default function StockSection({ site, goBack, user }) {
                   new Set(rows.map((batch) => batch.location).filter(Boolean)),
                 );
                 return (
-                  <tr key={item.id}>
+                  <tr
+                    key={item.id}
+                    className={
+                      bulkSelection.includes(item.id) ? "stk-row-selected" : ""
+                    }
+                  >
                     <td>
-                      <strong>{item.name || "Unnamed item"}</strong>
-                      <span className="stk-small">
-                        {item.supplier || "Supplier not recorded"}
-                      </span>
+                      <label className="stk-stock-select">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${item.name} for bulk movement`}
+                          checked={bulkSelection.includes(item.id)}
+                          disabled={
+                            !canWrite ||
+                            !validQuantity(item.quantity, item.measurement)
+                          }
+                          onChange={(event) =>
+                            changeBulkSelection(
+                              event.target.checked
+                                ? [...new Set([...bulkSelection, item.id])]
+                                : bulkSelection.filter((id) => id !== item.id),
+                            )
+                          }
+                        />
+                        <span>
+                          <strong>{item.name || "Unnamed item"}</strong>
+                          <span className="stk-small">
+                            {item.supplier || "Supplier not recorded"}
+                          </span>
+                        </span>
+                      </label>
                     </td>
                     <td>
                       <span className="stk-qty">
@@ -1463,6 +1986,317 @@ export default function StockSection({ site, goBack, user }) {
       )}
     </>
   );
+  const renderBulk = () => {
+    if (!bulk)
+      return (
+        <Empty>
+          <Button onClick={() => navigate("inventory")}>Back to stock</Button>
+        </Empty>
+      );
+    const isWaste = bulk.type === "waste";
+    return (
+      <>
+        <Button kind="quiet" onClick={cancelBulk} disabled={busy}>
+          <FiArrowLeft />
+          Back to stock selection
+        </Button>
+        <header className="stk-heading stk-bulk-heading">
+          <div>
+            <p className="stk-eyebrow">REVIEW SELECTED ITEMS</p>
+            <h1>{isWaste ? "Bulk waste" : "Bulk use"}</h1>
+            <p className="stk-small">
+              {bulk.rows.length} {bulk.rows.length === 1 ? "item" : "items"} ·{" "}
+              {venueLabel(site)}
+            </p>
+          </div>
+          <Button
+            disabled={!canWrite}
+            onClick={() => {
+              setBulk((old) => ({
+                ...old,
+                rows: old.rows.map((row) => {
+                  const info = bulkRowInfo(row);
+                  return {
+                    ...row,
+                    quantity: info.available > 0 ? String(info.available) : "",
+                  };
+                }),
+              }));
+              setError("");
+            }}
+          >
+            Fill available quantities
+          </Button>
+        </header>
+        <p className="stk-notice">
+          {isWaste
+            ? "Enter the quantity to waste for each item. Choose a batch or let SafeStack take the earliest use-by dates first."
+            : "Enter the quantity used for each item. SafeStack takes the earliest confirmed use-by dates first; expired or unconfirmed batches are excluded."}{" "}
+          Each item keeps its own measurement.
+        </p>
+        <form onSubmit={saveBulk}>
+          <section className="stk-panel stk-bulk-shared">
+            <div className="stk-grid">
+              {isWaste && (
+                <div className="stk-field stk-full">
+                  <label htmlFor="stk-bulk-reason">
+                    Waste reason for all items
+                  </label>
+                  <div className="stk-bulk-apply">
+                    <select
+                      id="stk-bulk-reason"
+                      value={bulk.reason}
+                      disabled={busy}
+                      onChange={(event) => {
+                        const reason = event.target.value;
+                        setBulk((old) => ({ ...old, reason }));
+                      }}
+                    >
+                      {Array.from(new Set([bulk.reason, ...wasteReasons])).map(
+                        (reason) => (
+                          <option key={reason}>{reason}</option>
+                        ),
+                      )}
+                    </select>
+                    <Button
+                      disabled={busy}
+                      onClick={() =>
+                        setBulk((old) => ({
+                          ...old,
+                          rows: old.rows.map((row) => ({
+                            ...row,
+                            reason: old.reason,
+                          })),
+                        }))
+                      }
+                    >
+                      Apply reason to all
+                    </Button>
+                  </div>
+                  <span className="stk-small">
+                    You can also choose a different reason on each item below.
+                  </span>
+                </div>
+              )}
+              <label className="stk-field stk-full">
+                Note for these movements (optional)
+                <textarea
+                  value={bulk.notes}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const notes = event.target.value;
+                    setBulk((old) => ({ ...old, notes }));
+                  }}
+                  placeholder={
+                    isWaste
+                      ? "For example, end-of-day waste"
+                      : "For example, lunch service prep"
+                  }
+                />
+              </label>
+            </div>
+          </section>
+          <div className="stk-bulk-rows">
+            {bulk.rows.map((row) => {
+              const item = itemMap.get(row.itemId),
+                info = bulkRowInfo(row),
+                name = item?.name || row.name,
+                unit = row.measurement;
+              let preview = [],
+                quantityError = "";
+              if (String(row.quantity).trim() && !info.issue) {
+                try {
+                  preview = allocateBulkMovement(
+                    item,
+                    batches.filter((batch) => batch.stockItemId === row.itemId),
+                    bulk.type,
+                    row.batchId,
+                    row.quantity,
+                    today,
+                    row.hadBatchRecords ||
+                      batches.some((batch) => batch.stockItemId === row.itemId),
+                  );
+                } catch (failure) {
+                  quantityError = failure.message;
+                }
+              }
+              return (
+                <article
+                  className="stk-panel stk-bulk-row"
+                  key={row.itemId}
+                  aria-label={`Bulk movement for ${name}`}
+                >
+                  <div className="stk-bulk-row-heading">
+                    <div>
+                      <h2>{name}</h2>
+                      <p className="stk-small">
+                        On hand: {qtyLabel(item?.quantity)} {unit} · Available
+                        for {isWaste ? "waste" : "usage"}:{" "}
+                        {qtyLabel(info.available)} {unit}
+                      </p>
+                    </div>
+                    <Button
+                      kind="quiet"
+                      aria-label={`Remove ${name} from bulk movement`}
+                      disabled={busy}
+                      onClick={() => removeBulkRow(row.itemId)}
+                    >
+                      <FiX />
+                      Remove
+                    </Button>
+                  </div>
+                  {info.issue && (
+                    <p className="stk-notice stk-warning">
+                      {info.issue} Remove this row or cancel to review its item
+                      and batch records.
+                    </p>
+                  )}
+                  {info.legacy && (
+                    <p className="stk-notice stk-warning">
+                      This existing item has no batch records. Its movement will
+                      update the unbatched item balance.
+                    </p>
+                  )}
+                  <div
+                    className={`stk-bulk-fields ${isWaste ? "stk-bulk-fields--waste" : ""}`}
+                  >
+                    <label className="stk-field">
+                      Batch
+                      <select
+                        aria-label={`Batch for ${name}`}
+                        value={row.batchId}
+                        disabled={busy || Boolean(info.legacy)}
+                        onChange={(event) =>
+                          updateBulkRow(
+                            row.itemId,
+                            "batchId",
+                            event.target.value,
+                          )
+                        }
+                      >
+                        <option value="__auto__">
+                          {info.legacy
+                            ? "Existing unbatched balance"
+                            : "Earliest eligible batches first"}
+                        </option>
+                        {info.eligible.map((batch) => (
+                          <option key={batch.id} value={batch.id}>
+                            {batchName(batch)} ·{" "}
+                            {qtyLabel(batchRemaining(batch))}{" "}
+                            {batch.measurement || unit} ·{" "}
+                            {batchStatus(batch, today).label}
+                          </option>
+                        ))}
+                        {row.batchId !== "__auto__" &&
+                          !info.eligible.some(
+                            (batch) => batch.id === row.batchId,
+                          ) && (
+                            <option value={row.batchId} disabled>
+                              Selected batch unavailable
+                            </option>
+                          )}
+                      </select>
+                    </label>
+                    <label className="stk-field">
+                      Quantity ({unit})
+                      <input
+                        aria-label={`Quantity for ${name} (${unit})`}
+                        type="number"
+                        min={wholeUnits(unit) ? "1" : "0.001"}
+                        step={wholeUnits(unit) ? "1" : "0.001"}
+                        required
+                        disabled={busy}
+                        value={row.quantity}
+                        onChange={(event) =>
+                          updateBulkRow(
+                            row.itemId,
+                            "quantity",
+                            event.target.value,
+                          )
+                        }
+                      />
+                    </label>
+                    {isWaste && (
+                      <label className="stk-field">
+                        Waste reason
+                        <select
+                          aria-label={`Waste reason for ${name}`}
+                          value={row.reason}
+                          disabled={busy}
+                          onChange={(event) =>
+                            updateBulkRow(
+                              row.itemId,
+                              "reason",
+                              event.target.value,
+                            )
+                          }
+                        >
+                          {Array.from(
+                            new Set([row.reason, ...wasteReasons]),
+                          ).map((reason) => (
+                            <option key={reason}>{reason}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                  {info.excluded > 0 && (
+                    <p className="stk-note">
+                      {info.excluded}{" "}
+                      {info.excluded === 1 ? "batch is" : "batches are"}{" "}
+                      excluded because{" "}
+                      {isWaste
+                        ? "the measurement or balance needs review"
+                        : "the date, measurement or balance needs review"}
+                      .
+                    </p>
+                  )}
+                  {quantityError && (
+                    <p className="stk-notice stk-warning stk-bulk-quantity-error">
+                      {quantityError}
+                    </p>
+                  )}
+                  {preview.length > 0 && (
+                    <div className="stk-bulk-preview">
+                      <strong>Will record:</strong>
+                      <ul>
+                        {preview.map((allocation) => (
+                          <li key={allocation.batch?.id || "legacy"}>
+                            {qtyLabel(allocation.quantity)} {unit} from{" "}
+                            {allocation.batch
+                              ? `${batchName(allocation.batch)} · ${batchStatus(allocation.batch, today).label}`
+                              : "the existing unbatched balance"}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+          <p className="stk-note">
+            All selected movements save together. If any quantity is
+            unavailable, nothing is changed.
+          </p>
+          <div className="stk-form-actions">
+            <Button
+              type="submit"
+              kind={isWaste ? "danger" : "primary"}
+              disabled={!canWrite || !bulk.rows.length}
+            >
+              {busy
+                ? "Saving…"
+                : `Save bulk ${isWaste ? "waste" : "usage"} (${bulk.rows.length} ${bulk.rows.length === 1 ? "item" : "items"})`}
+            </Button>
+            <Button onClick={cancelBulk} disabled={busy}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      </>
+    );
+  };
   const renderAttention = () => (
     <>
       <div className="stk-section-heading">
@@ -2746,7 +3580,7 @@ export default function StockSection({ site, goBack, user }) {
 
   return (
     <div className="stk-workspace">
-      <style>{STOCK_STYLES}</style>
+      <style>{STOCK_STYLES + BULK_STYLES}</style>
       {optionsDatalists}
       {view === "goods" ? (
         <>
@@ -2825,12 +3659,17 @@ export default function StockSection({ site, goBack, user }) {
             </>
           )}
           {notice && (
-            <p className="stk-notice" role="status">
+            <p className="stk-notice" role="status" ref={stockFeedback}>
               {notice}
             </p>
           )}
           {error && (
-            <p className="stk-notice stk-error" role="alert">
+            <p
+              className="stk-notice stk-error"
+              role="alert"
+              ref={stockFeedback}
+              tabIndex={-1}
+            >
               {error}
             </p>
           )}
@@ -2843,6 +3682,8 @@ export default function StockSection({ site, goBack, user }) {
             <p className="stk-loading" role="status">
               Loading stock and batches…
             </p>
+          ) : view === "bulk" ? (
+            renderBulk()
           ) : view === "source" ? (
             renderSource()
           ) : view === "item" ? (
@@ -2875,3 +3716,30 @@ export default function StockSection({ site, goBack, user }) {
 
 const STOCK_STYLES =
   '.stk-workspace{--stk-ink:#243b33;--stk-muted:#60715d;--stk-green:#1b604e;--stk-line:#dfe6dc;--stk-soft:#eaf1e6;--stk-bg:#f6f7f3;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--stk-ink);min-width:0}.stk-workspace *{box-sizing:border-box}.stk-workspace h1{font-size:30px;line-height:1.2;letter-spacing:-.8px;font-weight:650;margin:0 0 8px}.stk-workspace h2{font-size:18px;font-weight:650;letter-spacing:-.3px;margin:0}.stk-workspace h3{font-size:15px;font-weight:650;margin:0}.stk-workspace p{margin:0}.stk-workspace .stk-small{font-size:12px;line-height:1.65;color:var(--stk-muted)}.stk-workspace .stk-eyebrow{font-size:10px;letter-spacing:1.4px;font-weight:650;color:#66745f;margin-bottom:10px}.stk-workspace .stk-heading{display:flex;justify-content:space-between;align-items:center;gap:18px;margin-bottom:25px;flex-wrap:wrap}.stk-workspace .stk-actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.stk-workspace .stk-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:41px;padding:10px 14px;border:1px solid var(--stk-line);border-radius:8px;background:#fff;color:var(--stk-ink);font:inherit;font-size:12px;font-weight:600;cursor:pointer;line-height:1.4}.stk-workspace .stk-button:hover:not(:disabled){background:#f0f4eb;border-color:#b8cbb0}.stk-workspace .stk-button--primary{background:var(--stk-green);color:#fff;border-color:var(--stk-green)}.stk-workspace .stk-button--primary:hover:not(:disabled){background:#134c3d;border-color:#134c3d}.stk-workspace .stk-button--danger{background:#fcf0eb;color:#9b432e;border-color:#efcfc3}.stk-workspace .stk-button--soft{background:var(--stk-soft);color:var(--stk-green)}.stk-workspace .stk-button--quiet{background:transparent;border-color:transparent;color:var(--stk-muted);padding-left:0}.stk-workspace .stk-button:disabled{opacity:.5;cursor:not-allowed}.stk-workspace .stk-button svg{width:15px;height:15px;flex-shrink:0}.stk-workspace :is(button,input,select,textarea,summary):focus-visible{outline:3px solid #428b75!important;outline-offset:3px}.stk-workspace .stk-tabs{display:flex;gap:24px;align-items:center;flex-wrap:wrap;margin-bottom:24px;border-bottom:1px solid var(--stk-line)}.stk-workspace .stk-tab{display:flex;align-items:center;gap:7px;background:transparent;color:var(--stk-muted);border:0;border-bottom:2px solid transparent!important;border-radius:0!important;padding:0 0 13px;min-height:41px;font:inherit;font-size:13px;cursor:pointer}.stk-workspace .stk-tab[aria-pressed=true]{border-bottom-color:var(--stk-green)!important;color:var(--stk-green);font-weight:600}.stk-workspace .stk-count{font-size:11px;background:#faf1dc;color:#806020;padding:1px 6px;border-radius:4px}.stk-workspace .stk-notice{padding:13px 16px;background:#eff4eb;color:#3b6547;border:1px solid #dce6d8;border-radius:8px;font-size:13px;line-height:1.6;margin-bottom:18px}.stk-workspace .stk-error{background:#fcf0eb;border-color:#efcfc3;color:#9b432e}.stk-workspace .stk-warning{background:#faf1dc;border-color:#ecdcba;color:#806020}.stk-workspace .stk-panel{background:#fff;border:1px solid var(--stk-line);border-radius:11px;padding:21px}.stk-workspace .stk-section-heading{display:flex;justify-content:space-between;align-items:center;gap:15px;margin:0 0 15px}.stk-workspace .stk-search{display:flex;gap:10px;align-items:center;border:1px solid var(--stk-line);background:#fff;border-radius:8px;padding:0 13px;margin-bottom:17px;color:var(--stk-muted)}.stk-workspace .stk-search input{width:100%;min-width:0;padding:12px 0;border:0!important;background:transparent;font:inherit;color:var(--stk-ink);font-size:14px}.stk-workspace .stk-search svg{width:16px;flex-shrink:0}.stk-workspace .stk-list-meta{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:13px}.stk-workspace .stk-table-wrap{background:#fff;border:1px solid var(--stk-line);border-radius:10px;overflow:hidden}.stk-workspace .stk-table{width:100%;border-collapse:collapse;font-size:13px;text-align:left}.stk-workspace .stk-table th{background:#f8faf5;color:var(--stk-muted);font-weight:600;font-size:11px;padding:13px 15px}.stk-workspace .stk-table td{padding:16px 15px;border-top:1px solid var(--stk-line);vertical-align:middle}.stk-workspace .stk-table td strong{display:block;font-weight:600;font-size:14px}.stk-workspace .stk-table .stk-small{display:block;font-size:11px;margin-top:4px}.stk-workspace .stk-qty{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:15px}.stk-workspace .stk-unit{color:var(--stk-muted);font-size:12px}.stk-workspace .stk-badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;line-height:1.45;padding:4px 8px;border-radius:5px;background:#f1f4ed;color:var(--stk-muted)}.stk-workspace .stk-badge--green{background:#eaf2e6;color:var(--stk-green)}.stk-workspace .stk-badge--amber{background:#faf1dc;color:#806020}.stk-workspace .stk-badge--red{background:#fcf0eb;color:#9b432e}.stk-workspace .stk-alert-list{display:grid;gap:13px}.stk-workspace .stk-alert{display:grid;grid-template-columns:35px minmax(0,1fr) auto;align-items:start;gap:14px;background:#fff;border:1px solid var(--stk-line);border-radius:10px;padding:19px}.stk-workspace .stk-icon{display:grid;place-items:center;width:35px;height:35px;background:#faf1dc;color:#806020;border-radius:9px;font-size:17px}.stk-workspace .stk-icon--red{background:#fcf0eb;color:#9b432e}.stk-workspace .stk-alert-title{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-bottom:6px}.stk-workspace .stk-item-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;margin:15px 0 23px}.stk-workspace .stk-on-hand{text-align:right;flex-shrink:0}.stk-workspace .stk-on-hand strong{font-size:28px;font-weight:600;letter-spacing:-.7px;display:block;line-height:1.3}.stk-workspace .stk-item-actions{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-bottom:24px}.stk-workspace .stk-batches{background:#fff;border:1px solid var(--stk-line);border-radius:11px;padding:0 20px}.stk-workspace .stk-batch{padding:20px 0;border-bottom:1px solid var(--stk-line)}.stk-workspace .stk-batch:last-child{border-bottom:0}.stk-workspace .stk-batch-top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:10px}.stk-workspace .stk-inline{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.stk-workspace .stk-batch-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}.stk-workspace .stk-link-button{display:inline-flex;gap:6px;align-items:center;border:0;background:transparent;color:var(--stk-green);padding:7px 0;font:inherit;font-size:12px;cursor:pointer}.stk-workspace .stk-link-button svg{width:14px;flex-shrink:0}.stk-workspace .stk-field{display:grid;gap:7px;font-size:12px;color:var(--stk-ink);min-width:0}.stk-workspace input:not([type=checkbox]),.stk-workspace select,.stk-workspace textarea{max-width:100%;min-width:0;border:1px solid var(--stk-line);border-radius:8px;padding:11px 12px;background:#fff;color:var(--stk-ink);font:inherit;font-size:14px;min-height:43px}.stk-workspace .stk-field>input,.stk-workspace .stk-field>select,.stk-workspace .stk-field>textarea{width:100%}.stk-workspace textarea{resize:vertical;min-height:75px}.stk-workspace .stk-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:17px}.stk-workspace .stk-full{grid-column:1/-1}.stk-workspace .stk-form{margin:23px 0 0}.stk-workspace .stk-form h2{margin-bottom:19px}.stk-workspace .stk-form-actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:20px}.stk-workspace .stk-date-form{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin-top:15px}.stk-workspace .stk-date-form .stk-field{flex:1;min-width:150px}.stk-workspace .stk-check{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--stk-muted)}.stk-workspace .stk-check input{width:17px;height:17px;accent-color:var(--stk-green)}.stk-workspace .stk-methods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:22px}.stk-workspace .stk-method{display:flex;flex-direction:column;align-items:flex-start;gap:9px;padding:18px;background:#fff;color:var(--stk-ink);border:1px solid var(--stk-line);border-radius:9px;text-align:left;font:inherit;cursor:pointer}.stk-workspace .stk-method[aria-pressed=true]{background:var(--stk-soft);border-color:#8caf85}.stk-workspace .stk-method svg{color:var(--stk-green);font-size:20px}.stk-workspace .stk-method strong{font-size:13px;font-weight:600}.stk-workspace .stk-method small{font-size:11px;color:var(--stk-muted);line-height:1.6}.stk-workspace .stk-help{display:flex;gap:12px;align-items:flex-start;padding:16px;border-radius:8px;background:var(--stk-soft);color:var(--stk-green);margin-bottom:20px}.stk-workspace .stk-help svg{width:20px;height:20px;flex-shrink:0}.stk-workspace .stk-help strong{display:block;font-size:14px;font-weight:600;margin-bottom:5px}.stk-workspace .stk-help p{font-size:12px;line-height:1.6}.stk-workspace .stk-note{font-size:12px;color:var(--stk-muted);line-height:1.6;margin-top:17px}.stk-workspace .stk-upload{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:18px 0}.stk-workspace .stk-upload input{max-width:100%}.stk-workspace .stk-ocr-list{display:grid;gap:13px;margin-top:20px}.stk-workspace .stk-ocr-row{background:#fff;border:1px solid var(--stk-line);border-radius:10px;padding:18px}.stk-workspace .stk-ocr-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}.stk-workspace .stk-history{margin-top:24px}.stk-workspace .stk-history-row{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;padding:14px 0;border-bottom:1px solid var(--stk-line);font-size:13px}.stk-workspace .stk-history-row:last-child{border-bottom:0}.stk-workspace .stk-source-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:19px;margin-bottom:22px}.stk-workspace .stk-source-grid strong{display:block;margin-top:5px;font-size:14px;font-weight:600}.stk-workspace .stk-source-line{padding:15px 0;border-top:1px solid var(--stk-line)}.stk-workspace .stk-empty{padding:28px;border:1px dashed #cad7c2;border-radius:10px;color:var(--stk-muted);font-size:13px;text-align:center}.stk-workspace .stk-loading{padding:30px 0;color:var(--stk-muted);font-size:14px}.stk-workspace .stk-goodsin{margin-top:20px}.stk-workspace .stk-goodsin>div{max-width:none!important;padding:0!important;margin:0!important;font-family:inherit!important}.stk-workspace .stk-goodsin :is(input,select,textarea){min-width:0!important}.stk-workspace .stk-goodsin h1,.stk-workspace .stk-goodsin h2{font-weight:650}.stk-workspace .stk-closed{opacity:.7}.stk-workspace .stk-fine{font-size:11px;color:var(--stk-muted);overflow-wrap:anywhere}\n@media(max-width:850px){.stk-workspace .stk-methods{grid-template-columns:1fr}.stk-workspace .stk-method{display:grid;grid-template-columns:24px minmax(0,1fr);gap:4px 12px;padding:15px 17px}.stk-workspace .stk-method svg{grid-row:1/3;grid-column:1}.stk-workspace .stk-method strong,.stk-workspace .stk-method small{grid-column:2}.stk-workspace .stk-alert{grid-template-columns:33px minmax(0,1fr)}.stk-workspace .stk-alert>.stk-button{grid-column:2;justify-self:start}}\n@media(max-width:600px){.stk-workspace .stk-heading{align-items:flex-start}.stk-workspace .stk-grid{grid-template-columns:1fr}.stk-workspace .stk-tabs{gap:16px}.stk-workspace .stk-tab{font-size:12px}.stk-workspace .stk-table thead{display:none}.stk-workspace .stk-table tbody,.stk-workspace .stk-table tr{display:block}.stk-workspace .stk-table tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:13px 12px;padding:16px;border-top:1px solid var(--stk-line)}.stk-workspace .stk-table tr:first-child{border-top:0}.stk-workspace .stk-table td{padding:0!important;border:0;min-width:0}.stk-workspace .stk-table td:nth-child(1){grid-column:1}.stk-workspace .stk-table td:nth-child(2){grid-column:2;text-align:right}.stk-workspace .stk-table td:nth-child(3){grid-column:1}.stk-workspace .stk-table td:nth-child(4){display:none}.stk-workspace .stk-table td:nth-child(5){grid-column:2;grid-row:2;text-align:right;align-self:end}.stk-workspace .stk-item-heading{flex-direction:column;gap:16px}.stk-workspace .stk-on-hand{display:flex;align-items:baseline;gap:10px;text-align:left}.stk-workspace .stk-on-hand strong{font-size:25px}.stk-workspace .stk-batches{padding:0 16px}.stk-workspace .stk-panel{padding:17px}.stk-workspace .stk-source-grid{grid-template-columns:1fr}.stk-workspace input:not([type=checkbox]),.stk-workspace select,.stk-workspace textarea{font-size:16px!important}.stk-workspace .stk-button{min-height:44px}.stk-workspace .stk-item-actions{gap:8px}.stk-workspace .stk-history-row{flex-direction:column;gap:8px}.stk-workspace .stk-batch-top{gap:10px}.stk-workspace .stk-goodsin [style*="grid-template-columns"]{grid-template-columns:1fr!important}.stk-workspace .stk-goodsin [style*="min-width"]{min-width:0!important;max-width:100%}.stk-workspace .stk-goodsin [style*="flex: 1 1"]{flex-basis:100%!important}}\n@media(max-width:360px){.stk-workspace .stk-tabs{gap:12px}.stk-workspace .stk-tab{font-size:11px}}\n@media print{.stk-workspace .stk-tabs,.stk-workspace .stk-actions,.stk-workspace .stk-item-actions,.stk-workspace .stk-form,.stk-workspace .stk-batch-actions{display:none}.stk-workspace .stk-batch,.stk-workspace .stk-panel{break-inside:avoid}}\n';
+
+const BULK_STYLES = `
+.stk-workspace .stk-bulk-toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:16px 18px;border:1px solid var(--stk-line);border-radius:10px;background:#f4f7ef;margin-bottom:18px}
+.stk-workspace .stk-bulk-count{font-size:13px;font-weight:600}
+.stk-workspace .stk-select-visible{margin-top:10px}
+.stk-workspace .stk-stock-select{display:flex;align-items:flex-start;gap:12px;cursor:pointer}
+.stk-workspace .stk-stock-select>span{min-width:0}
+.stk-workspace .stk-stock-select input{width:17px;height:17px;margin:2px 0 0;accent-color:var(--stk-green);flex-shrink:0;cursor:pointer}
+.stk-workspace .stk-stock-select input:disabled{cursor:not-allowed}
+.stk-workspace .stk-row-selected{background:#f2f7ee}
+.stk-workspace .stk-bulk-heading{margin-top:18px}
+.stk-workspace .stk-bulk-apply{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.stk-workspace .stk-bulk-apply select{flex:1;min-width:150px}
+.stk-workspace .stk-bulk-rows{display:grid;gap:15px;margin-top:20px}
+.stk-workspace .stk-bulk-row-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin-bottom:18px}
+.stk-workspace .stk-bulk-row-heading h2{overflow-wrap:anywhere}
+.stk-workspace .stk-bulk-row-heading .stk-small{margin-top:7px}
+.stk-workspace .stk-bulk-row-heading .stk-button{flex-shrink:0}
+.stk-workspace .stk-bulk-fields{display:grid;grid-template-columns:minmax(0,2fr) minmax(120px,1fr);gap:16px}
+.stk-workspace .stk-bulk-fields--waste{grid-template-columns:minmax(0,2fr) minmax(100px,1fr) minmax(140px,1fr)}
+.stk-workspace .stk-bulk-quantity-error{margin-top:16px}
+.stk-workspace .stk-bulk-preview{font-size:12px;color:var(--stk-muted);background:#f6f8f2;border-radius:8px;padding:12px 14px;margin-top:16px;line-height:1.6}
+.stk-workspace .stk-bulk-preview strong{font-weight:600}
+.stk-workspace .stk-bulk-preview ul{margin:6px 0 0;padding-left:18px}
+@media(max-width:700px){.stk-workspace .stk-bulk-fields,.stk-workspace .stk-bulk-fields--waste{grid-template-columns:1fr}.stk-workspace .stk-bulk-toolbar{align-items:flex-start}.stk-workspace .stk-bulk-toolbar>.stk-actions{width:100%}.stk-workspace .stk-bulk-row-heading{gap:8px}.stk-workspace .stk-stock-select{gap:9px}}
+@media print{.stk-workspace .stk-bulk-toolbar,.stk-workspace .stk-stock-select input{display:none}}
+`;
