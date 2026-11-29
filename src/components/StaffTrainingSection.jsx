@@ -74,8 +74,8 @@ const button = (bg = "#f3f4f6", fg = "#111") => ({
   fontWeight: 600,
 });
 
-const primaryBtn = button("#22c55e", "#fff");
-const blueBtn = button("#2563eb", "#fff");
+const primaryBtn = button("#267a66", "#fff");
+const blueBtn = button("#1b6858", "#fff");
 const redBtn = button("#ef4444", "#fff");
 const amberBtn = button("#f59e0b", "#fff");
 const grayBtn = button();
@@ -441,7 +441,7 @@ const StaffTrainingSection = ({ site, user, goBack }) => {
   return (
     <div style={wrap}>
       <h2 style={title}>
-        Staff Training — <span style={{ color: "#2563eb" }}>{site}</span>
+        Staff Training — <span style={{ color: "#1b6858" }}>{site}</span>
       </h2>
 
       <div style={card}>
@@ -597,7 +597,7 @@ const StaffTrainingSection = ({ site, user, goBack }) => {
                 href={workingTraining.certificateUrl}
                 target="_blank"
                 rel="noreferrer"
-                style={{ color: "#2563eb", textDecoration: "underline" }}
+                style={{ color: "#1b6858", textDecoration: "underline" }}
               >
                 {workingTraining.certificateName || "Open certificate"}
               </a>
@@ -751,7 +751,7 @@ const StaffTrainingSection = ({ site, user, goBack }) => {
                                       href={t.certificateUrl}
                                       target="_blank"
                                       rel="noreferrer"
-                                      style={{ color: "#2563eb", textDecoration: "underline" }}
+                                      style={{ color: "#1b6858", textDecoration: "underline" }}
                                     >
                                       {t.certificateName || "Certificate"}
                                     </a>
@@ -804,7 +804,7 @@ const StaffTrainingSection = ({ site, user, goBack }) => {
 
                 {t.certificateUrl && (
                   <div style={{ fontSize: 12, marginTop: 4 }}>
-                    <a href={t.certificateUrl} target="_blank" rel="noreferrer" style={{ color: "#2563eb", textDecoration: "underline" }}>
+                    <a href={t.certificateUrl} target="_blank" rel="noreferrer" style={{ color: "#1b6858", textDecoration: "underline" }}>
                       {t.certificateName || "Certificate"}
                     </a>
                   </div>

@@ -33,8 +33,8 @@ const formatDateTime = (value) => {
 
 const statusStyles = {
   new: { bg: "#fef3c7", color: "#92400e", label: "New" },
-  preparing: { bg: "#dbeafe", color: "#1d4ed8", label: "Preparing" },
-  prepared: { bg: "#dcfce7", color: "#15803d", label: "Prepared" },
+  preparing: { bg: "#dbeafe", color: "#175547", label: "Preparing" },
+  prepared: { bg: "#dcfce7", color: "#1b604e", label: "Prepared" },
   completed: { bg: "#e5e7eb", color: "#374151", label: "Completed" },
 };
 
@@ -169,7 +169,7 @@ const PreOrdersSection = ({ goBack, site, user }) => {
                 border: "1px solid #e5e7eb",
                 borderRadius: 999,
                 padding: "9px 14px",
-                background: filter === value ? "#15803d" : "#fff",
+                background: filter === value ? "#1b604e" : "#fff",
                 color: filter === value ? "#fff" : "#0f172a",
                 fontWeight: 800,
                 cursor: "pointer",
@@ -222,7 +222,7 @@ const PreOrdersSection = ({ goBack, site, user }) => {
                         gap: 8,
                       }}
                     >
-                      <FaClock color="#15803d" />
+                      <FaClock color="#1b604e" />
                       {order.pickup || formatDateTime(order.pickupDateTime || order.pickupDate)}
                     </div>
 
@@ -265,7 +265,7 @@ const PreOrdersSection = ({ goBack, site, user }) => {
                         }}
                       >
                         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                          <FaUtensils color="#15803d" />
+                          <FaUtensils color="#1b604e" />
                           <strong style={{ color: "#0f172a" }}>
                             {item.title || item.productTitle || "Item"}
                           </strong>
@@ -304,7 +304,7 @@ const PreOrdersSection = ({ goBack, site, user }) => {
                         border: "none",
                         borderRadius: 12,
                         padding: "10px 14px",
-                        background: "#2563eb",
+                        background: "#1b6858",
                         color: "#fff",
                         fontWeight: 900,
                         cursor: "pointer",
@@ -321,7 +321,7 @@ const PreOrdersSection = ({ goBack, site, user }) => {
                         border: "none",
                         borderRadius: 12,
                         padding: "10px 14px",
-                        background: "#15803d",
+                        background: "#1b604e",
                         color: "#fff",
                         fontWeight: 900,
                         cursor: "pointer",

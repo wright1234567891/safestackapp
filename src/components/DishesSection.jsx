@@ -27,8 +27,8 @@ const row = { display: "flex", gap: 10, flexWrap: "wrap" };
 const input = { padding: "10px 12px", border: "1px solid #e5e7eb", borderRadius: "10px", fontSize: 14, outline: "none", minWidth: 180, background: "#fff" };
 const area = { ...input, width: "100%", minHeight: 72, resize: "vertical" };
 const button = (bg = "#f3f4f6", fg = "#111") => ({ padding: "10px 14px", borderRadius: "10px", border: "none", cursor: "pointer", backgroundColor: bg, color: fg, fontWeight: 600, transition: "all .2s" });
-const primaryBtn = button("#22c55e", "#fff");
-const blueBtn = button("#2563eb", "#fff");
+const primaryBtn = button("#267a66", "#fff");
+const blueBtn = button("#1b6858", "#fff");
 const redBtn = button("#ef4444", "#fff");
 const grayBtn = button();
 
@@ -250,7 +250,7 @@ shopifyVariantId: (edit.shopifyVariantId || "").trim(),
   return (
     <div style={wrap}>
       <h2 style={title}>
-        Dishes & Recipes — <span style={{ color: "#2563eb" }}>{site}</span>
+        Dishes & Recipes — <span style={{ color: "#1b6858" }}>{site}</span>
       </h2>
 
       {/* Add/Edit card */}

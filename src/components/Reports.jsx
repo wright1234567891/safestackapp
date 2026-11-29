@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, useCallback } from "react";
 import {
   collection,
   addDoc,
@@ -28,39 +28,6 @@ import {
   FaWarehouse,
 } from "react-icons/fa";
 
-const Reports = ({ site, goBack }) => {
-  const [activeView, setActiveView] = useState("dashboard");
-  const [dateRange, setDateRange] = useState("30");
-  const [search, setSearch] = useState("");
-  const [exceptionsOnly, setExceptionsOnly] = useState(false);
-  const [loading, setLoading] = useState(true);
-
-  const [equipment, setEquipment] = useState([]);
-  const [completed, setCompleted] = useState([]);
-  const [cleaningRecords, setCleaningRecords] = useState([]);
-  const [stockItems, setStockItems] = useState([]);
-  const [stockBatches, setStockBatches] = useState([]);
-  const [stockMovements, setStockMovements] = useState([]);
-  const [wasteLogs, setWasteLogs] = useState([]);
-  const [fridgeBatches, setFridgeBatches] = useState([]);
-  const [staff, setStaff] = useState([]);
-  const [trainingRecords, setTrainingRecords] = useState([]);
-  const [haccpPoints, setHaccpPoints] = useState([]);
-  const [dishes, setDishes] = useState([]);
-  const [reviewBatch, setReviewBatch] = useState(null);
-
-const [reviewUseByDate, setReviewUseByDate] = useState("");
-
-const [reviewStatus, setReviewStatus] = useState("active");
-const [customGraphTitle, setCustomGraphTitle] = useState("Custom Report");
-const [customChartType, setCustomChartType] = useState("line");
-
-const [selectedMetrics, setSelectedMetrics] = useState(["tempExceptions"]);
-
-const [graphPeriod, setGraphPeriod] = useState("week");
-
-const [savedGraphs, setSavedGraphs] = useState([]);
-
   const toDate = (value) => {
     if (!value) return null;
     if (value.toDate) return value.toDate();
@@ -75,20 +42,6 @@ const [savedGraphs, setSavedGraphs] = useState([]);
     return null;
   };
 
-  const formatDate = (value) => {
-    const d = toDate(value);
-    if (!d) return "—";
-    return d.toLocaleDateString("en-GB");
-  };
-
-  const formatTime = (value) => {
-    const d = toDate(value);
-    if (!d) return "—";
-    return d.toLocaleTimeString("en-GB", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  };
 
 const dateFromRecordParts = (date, time = "00:00") => {
   if (!date) return null;
@@ -108,34 +61,6 @@ const dateFromRecordParts = (date, time = "00:00") => {
   return null;
 };
 
-  const getCutoffDate = () => {
-    if (dateRange === "all") return null;
-
-    const d = new Date();
-    d.setDate(d.getDate() - Number(dateRange));
-    d.setHours(0, 0, 0, 0);
-    return d;
-  };
-
-  const isInRange = (value) => {
-    const cutoff = getCutoffDate();
-    if (!cutoff) return true;
-
-    const d = toDate(value);
-    if (!d) return true;
-
-    return d >= cutoff;
-  };
-
-  const isRecordDateInRange = (date, time) => {
-    const cutoff = getCutoffDate();
-    if (!cutoff) return true;
-
-    const d = dateFromRecordParts(date, time);
-    if (!d) return true;
-
-    return d >= cutoff;
-  };
 
   const daysUntil = (value) => {
     const d = toDate(value);
@@ -147,6 +72,75 @@ const dateFromRecordParts = (date, time = "00:00") => {
 
     return Math.ceil((d - today) / (1000 * 60 * 60 * 24));
   };
+
+
+const Reports = ({ site, goBack }) => {
+  const [activeView, setActiveView] = useState("dashboard");
+  const [dateRange, setDateRange] = useState("30");
+  const [search, setSearch] = useState("");
+  const [exceptionsOnly, setExceptionsOnly] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  const [equipment, setEquipment] = useState([]);
+  const [completed, setCompleted] = useState([]);
+  const [cleaningRecords, setCleaningRecords] = useState([]);
+  const [stockItems, setStockItems] = useState([]);
+  const [stockBatches, setStockBatches] = useState([]);
+  const [, setStockMovements] = useState([]);
+  const [wasteLogs, setWasteLogs] = useState([]);
+  const [fridgeBatches, setFridgeBatches] = useState([]);
+  const [staff, setStaff] = useState([]);
+  const [trainingRecords, setTrainingRecords] = useState([]);
+  const [haccpPoints, setHaccpPoints] = useState([]);
+  const [, setDishes] = useState([]);
+  const [reviewBatch, setReviewBatch] = useState(null);
+
+const [reviewUseByDate, setReviewUseByDate] = useState("");
+
+const [reviewStatus, setReviewStatus] = useState("active");
+const [customGraphTitle, setCustomGraphTitle] = useState("Custom Report");
+const [customChartType, setCustomChartType] = useState("line");
+
+const [selectedMetrics, setSelectedMetrics] = useState(["tempExceptions"]);
+
+const [graphPeriod, setGraphPeriod] = useState("week");
+
+const [savedGraphs, setSavedGraphs] = useState([]);
+
+  const formatDate = (value) => {
+    const d = toDate(value);
+    if (!d) return "—";
+    return d.toLocaleDateString("en-GB");
+  };
+
+  const getCutoffDate = useCallback(() => {
+    if (dateRange === "all") return null;
+
+    const d = new Date();
+    d.setDate(d.getDate() - Number(dateRange));
+    d.setHours(0, 0, 0, 0);
+    return d;
+  }, [dateRange]);
+
+  const isInRange = useCallback((value) => {
+    const cutoff = getCutoffDate();
+    if (!cutoff) return true;
+
+    const d = toDate(value);
+    if (!d) return true;
+
+    return d >= cutoff;
+  }, [getCutoffDate]);
+
+  const isRecordDateInRange = useCallback((date, time) => {
+    const cutoff = getCutoffDate();
+    if (!cutoff) return true;
+
+    const d = dateFromRecordParts(date, time);
+    if (!d) return true;
+
+    return d >= cutoff;
+  }, [getCutoffDate]);
 
   const textMatch = (row) => {
     if (!search.trim()) return true;
@@ -243,7 +237,7 @@ const dateFromRecordParts = (date, time = "00:00") => {
     return rows
       .filter((r) => isRecordDateInRange(r.date, r.time))
       .reverse();
-  }, [equipment, dateRange]);
+  }, [equipment, isRecordDateInRange]);
 
   const isTempException = (row) => {
     const n = Number(row.temp);
@@ -276,7 +270,7 @@ const dateFromRecordParts = (date, time = "00:00") => {
           return false;
         });
       });
-  }, [completed, dateRange]);
+  }, [completed, isInRange]);
 
 const activeStockBatches = useMemo(() => {
 
@@ -303,7 +297,7 @@ const activeStockBatches = useMemo(() => {
       const days = daysUntil(b.useByDate);
       return days !== null && days <= 3;
     });
-  }, [activeStockBatches, dateRange]);
+  }, [activeStockBatches]);
 
   const fridgeRisks = useMemo(() => {
     return fridgeBatches.filter((b) => {
@@ -312,7 +306,7 @@ const activeStockBatches = useMemo(() => {
       const days = daysUntil(b.useBy);
       return days !== null && days <= 1;
     });
-  }, [fridgeBatches, dateRange]);
+  }, [fridgeBatches]);
 
   const trainingRisks = useMemo(() => {
     return trainingRecords.filter((t) => {
@@ -322,7 +316,7 @@ const activeStockBatches = useMemo(() => {
       const days = daysUntil(t.expiresOn);
       return days !== null && days <= 30;
     });
-  }, [trainingRecords, dateRange]);
+  }, [trainingRecords]);
 
   const haccpAlerts = useMemo(() => {
     return haccpPoints.filter((h) => {
@@ -366,7 +360,7 @@ const activeStockBatches = useMemo(() => {
     return Object.entries(map)
       .map(([label, value]) => ({ label, value }))
       .sort((a, b) => b.value - a.value);
-  }, [wasteLogs, dateRange]);
+  }, [wasteLogs, isInRange]);
 
   const cleaningByTask = useMemo(() => {
     const map = {};
@@ -382,7 +376,7 @@ const activeStockBatches = useMemo(() => {
       .map(([label, value]) => ({ label, value }))
       .sort((a, b) => b.value - a.value)
       .slice(0, 8);
-  }, [cleaningRecords, dateRange]);
+  }, [cleaningRecords, isInRange]);
 
   const checklistCompletionByTitle = useMemo(() => {
     const map = {};
@@ -398,7 +392,7 @@ const activeStockBatches = useMemo(() => {
       .map(([label, value]) => ({ label, value }))
       .sort((a, b) => b.value - a.value)
       .slice(0, 8);
-  }, [completed, dateRange]);
+  }, [completed, isInRange]);
 
   const tempByEquipment = useMemo(() => {
     const map = {};
@@ -531,9 +525,9 @@ const activeStockBatches = useMemo(() => {
   const button = (active = false) => ({
     padding: "10px 14px",
     borderRadius: 12,
-    border: active ? "1px solid #2563eb" : "1px solid #e5e7eb",
+    border: active ? "1px solid #1b6858" : "1px solid #e5e7eb",
     background: active ? "#eff6ff" : "#fff",
-    color: active ? "#1d4ed8" : "#111827",
+    color: active ? "#175547" : "#111827",
     cursor: "pointer",
     fontWeight: 900,
     display: "inline-flex",
@@ -547,7 +541,7 @@ const activeStockBatches = useMemo(() => {
       good: ["#dcfce7", "#166534"],
       warn: ["#fef3c7", "#92400e"],
       bad: ["#fee2e2", "#991b1b"],
-      info: ["#dbeafe", "#1d4ed8"],
+      info: ["#dbeafe", "#175547"],
       neutral: ["#f3f4f6", "#374151"],
     };
 
@@ -573,8 +567,8 @@ const activeStockBatches = useMemo(() => {
 
   const StatCard = ({ title, value, icon, tone = "info", badge, onClick }) => {
     const colours = {
-      info: "#2563eb",
-      good: "#16a34a",
+      info: "#1b6858",
+      good: "#1d6d58",
       warn: "#f97316",
       bad: "#dc2626",
       cold: "#0891b2",
@@ -675,7 +669,7 @@ const activeStockBatches = useMemo(() => {
                     style={{
                       width,
                       height: "100%",
-                      background: item.exceptions > 0 ? "#dc2626" : "#2563eb",
+                      background: item.exceptions > 0 ? "#dc2626" : "#1b6858",
                       borderRadius: 999,
                     }}
                   />
@@ -699,7 +693,7 @@ const CustomGraphBuilder = ({ title, data }) => {
   const metrics = [
     { key: "tempExceptions", label: "Temp exceptions", color: "#dc2626" },
     { key: "stockRisks", label: "Stock risks", color: "#f97316" },
-    { key: "checklistIssues", label: "Checklist issues", color: "#2563eb" },
+    { key: "checklistIssues", label: "Checklist issues", color: "#1b6858" },
     { key: "wasteEntries", label: "Waste entries", color: "#7c3aed" },
   ];
 
@@ -911,8 +905,8 @@ await addDoc(collection(db, "customReports"), {
 
   const DonutCard = ({ title, value, subtitle, tone = "info", onClick }) => {
     const colours = {
-      info: "#2563eb",
-      good: "#16a34a",
+      info: "#1b6858",
+      good: "#1d6d58",
       warn: "#f97316",
       bad: "#dc2626",
       cold: "#0891b2",
@@ -1266,9 +1260,9 @@ const trendData = useMemo(() => {
       style={{
         padding: "8px 10px",
         borderRadius: 10,
-        border: "1px solid #2563eb",
+        border: "1px solid #1b6858",
         background: "#eff6ff",
-        color: "#1d4ed8",
+        color: "#175547",
         fontWeight: 900,
         cursor: "pointer",
       }}
@@ -1626,7 +1620,7 @@ const trendData = useMemo(() => {
       padding: "10px 14px",
       borderRadius: 12,
       border: "none",
-      background: "#16a34a",
+      background: "#1d6d58",
       color: "#fff",
       fontWeight: 900,
       cursor: "pointer",

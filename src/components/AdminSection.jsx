@@ -127,7 +127,7 @@ const AdminSection = ({ site, goBack, user }) => {
   return (
     <div style={wrap}>
       <h2 style={{ textAlign: "center", fontSize: 28, marginBottom: 22 }}>
-        <FaTools /> Admin — <span style={{ color: "#2563eb" }}>{site}</span>
+        <FaTools /> Admin — <span style={{ color: "#1b6858" }}>{site}</span>
       </h2>
 
       {OPTION_GROUPS.map((group) => {
@@ -154,7 +154,7 @@ const AdminSection = ({ site, goBack, user }) => {
                 style={input}
               />
 
-              <button onClick={() => addOption(group.key)} style={button("#22c55e", "#fff")}>
+              <button onClick={() => addOption(group.key)} style={button("#267a66", "#fff")}>
                 <FaPlus />
                 Add
               </button>

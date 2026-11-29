@@ -501,7 +501,7 @@ useEffect(() => {
             padding: 18,
             borderRadius: 16,
             border: "1px solid #bbf7d0",
-            borderLeft: "5px solid #16a34a",
+            borderLeft: "5px solid #1d6d58",
             background: "#ffffff",
             boxShadow: "0 2px 8px rgba(15, 23, 42, 0.08)",
           }}
@@ -610,7 +610,7 @@ useEffect(() => {
                 )}%`,
                 borderRadius: 999,
                 background:
-                  holidayBalance.remaining >= 0 ? "#16a34a" : "#dc2626",
+                  holidayBalance.remaining >= 0 ? "#1d6d58" : "#dc2626",
               }}
             />
           </div>
@@ -681,8 +681,8 @@ useEffect(() => {
           style={{
             padding: "10px 12px",
             borderRadius: 12,
-            border: "1px solid #16a34a",
-            background: hasIdentity ? "#16a34a" : "#86efac",
+            border: "1px solid #1d6d58",
+            background: hasIdentity ? "#1d6d58" : "#86efac",
             color: "#fff",
             cursor: hasIdentity ? "pointer" : "not-allowed",
             fontWeight: 900,
@@ -1004,7 +1004,7 @@ const dayHolidays = approvedHolidayRequests.filter((h) => {
                   padding: "10px 12px",
                   borderRadius: 12,
                   border: "none",
-                  background: canSubmitHoliday ? "#16a34a" : "#86efac",
+                  background: canSubmitHoliday ? "#1d6d58" : "#86efac",
                   color: "#fff",
                   cursor: canSubmitHoliday ? "pointer" : "not-allowed",
                   fontWeight: 900,

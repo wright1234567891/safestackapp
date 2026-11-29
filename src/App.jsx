@@ -18,10 +18,7 @@ function App() {
   const setUser = (nextUser) => {
     setUserState(nextUser);
 
-    localStorage.setItem(
-      "safestackUser",
-      JSON.stringify(nextUser)
-    );
+    localStorage.setItem("safestackUser", JSON.stringify(nextUser));
   };
 
   const handleLogout = () => {
@@ -30,20 +27,11 @@ function App() {
   };
 
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        backgroundColor: "#1a4a4c",
-        color: "#fff",
-      }}
-    >
+    <div className="ss-app">
       {!user ? (
         <LoginPage setUser={setUser} />
       ) : (
-        <SitePage
-          user={user}
-          onLogout={handleLogout}
-        />
+        <SitePage user={user} onLogout={handleLogout} />
       )}
     </div>
   );

@@ -264,7 +264,7 @@ const EquipmentManager = ({
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "1fr 220px",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))",
             gap: 12,
             marginTop: 14,
           }}
@@ -313,7 +313,7 @@ const EquipmentManager = ({
               padding: "12px 14px",
               borderRadius: 12,
               border: "none",
-              background: canSave ? "#2563eb" : "#93c5fd",
+              background: canSave ? "#1b6858" : "#a7c3b5",
               color: "#fff",
               cursor: canSave ? "pointer" : "not-allowed",
               fontWeight: 800,

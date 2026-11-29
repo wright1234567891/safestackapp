@@ -176,8 +176,8 @@ const [dateUpdateSaving, setDateUpdateSaving] = useState(false);
     gap: 8,
   });
 
-  const primaryBtn = button("#22c55e", "#fff");
-  const blueBtn = button("#2563eb", "#fff");
+  const primaryBtn = button("#267a66", "#fff");
+  const blueBtn = button("#1b6858", "#fff");
   const redBtn = button("#ef4444", "#fff");
   const grayBtn = button();
 
@@ -895,7 +895,7 @@ const filteredGoodsInRecords = goodsInRecords.filter((record) => {
   return (
     <div style={wrap}>
       <h2 style={title}>
-        Goods In — <span style={{ color: "#2563eb" }}>{site}</span>
+        Goods In — <span style={{ color: "#1b6858" }}>{site}</span>
       </h2>
 
       {openingMode && (
@@ -919,7 +919,7 @@ const filteredGoodsInRecords = goodsInRecords.filter((record) => {
 
       <div style={card}>
         <div style={sectionHeader}>
-          <FaTruckLoading color="#2563eb" />
+          <FaTruckLoading color="#1b6858" />
           Delivery details
         </div>
 
@@ -1273,7 +1273,7 @@ const filteredGoodsInRecords = goodsInRecords.filter((record) => {
 
       <div style={card}>
         <div style={sectionHeader}>
-          <FaBoxOpen color="#16a34a" />
+          <FaBoxOpen color="#1d6d58" />
           Delivery lines
         </div>
 
@@ -1487,7 +1487,7 @@ const filteredGoodsInRecords = goodsInRecords.filter((record) => {
 
         <div style={sectionHeader}>
 
-          <FaTruckLoading color="#2563eb" />
+          <FaTruckLoading color="#1b6858" />
 
           Recent goods in records
 
@@ -1680,7 +1680,7 @@ const filteredGoodsInRecords = goodsInRecords.filter((record) => {
 
                 {record.dateCorrectedAt && (
 
-                  <div style={{ ...subtle, color: "#1d4ed8" }}>
+                  <div style={{ ...subtle, color: "#175547" }}>
 
                     Date last corrected by: {record.dateCorrectedBy || "Unknown"}
 

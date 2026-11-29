@@ -140,7 +140,7 @@ const styles = {
     borderRadius: 10,
     border: "1px solid rgba(22, 163, 74, 0.25)",
     background: "rgba(22, 163, 74, 0.06)",
-    color: "#15803d",
+    color: "#1b604e",
     fontWeight: 800,
   },
   recordLine: {

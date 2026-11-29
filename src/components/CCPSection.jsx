@@ -640,19 +640,19 @@ const CCPSection = ({ site, goBack, user }) => {
 
   return (
     <div style={styles.wrap}>
-      <h2 style={styles.title}>HACCP safe methods - <span style={{ color: "#2563eb" }}>{site}</span></h2>
+      <h2 style={styles.title}>HACCP safe methods - <span style={{ color: "#1b6858" }}>{site}</span></h2>
 
-      <div style={{ ...styles.card, borderLeft: "5px solid #2563eb" }}>
-        <div style={styles.header}><FaBookOpen color="#2563eb" /> SFBB completion record</div>
+      <div style={{ ...styles.card, borderLeft: "5px solid #1b6858" }}>
+        <div style={styles.header}><FaBookOpen color="#1b6858" /> SFBB completion record</div>
         <p style={{ margin: "0 0 12px", lineHeight: 1.55 }}>
           The starter library follows the safe-method completion record in the FSA caterers pack. It supplies concise control guidance,
           but deliberately leaves the site-specific procedure, responsible role, verification and sign-off for your team to complete.
         </p>
         <div style={{ ...styles.row, alignItems: "center" }}>
-          <button style={button("#2563eb", "#fff")} onClick={installStarterLibrary} disabled={busy || !site}>
+          <button style={button("#1b6858", "#fff")} onClick={installStarterLibrary} disabled={busy || !site}>
             <FaPlus /> Add missing SFBB starter methods
           </button>
-          <a href={SFBB_SOURCE_URL} target="_blank" rel="noreferrer" style={{ color: "#2563eb", fontWeight: 700 }}>
+          <a href={SFBB_SOURCE_URL} target="_blank" rel="noreferrer" style={{ color: "#1b6858", fontWeight: 700 }}>
             Open the FSA pack
           </a>
           <span style={tag()}>{ccps.length} total</span>
@@ -665,7 +665,7 @@ const CCPSection = ({ site, goBack, user }) => {
       {error ? <div style={{ ...styles.card, background: "#fef2f2", color: "#991b1b" }}><FaExclamationTriangle /> {error}</div> : null}
 
       <div style={styles.card}>
-        <div style={styles.header}><FaPlus color="#16a34a" /> Add one safe method / CCP</div>
+        <div style={styles.header}><FaPlus color="#1d6d58" /> Add one safe method / CCP</div>
         <div style={{ ...styles.row, alignItems: "end", marginBottom: 8 }}>
           <Field label="Start from an SFBB method" width="430px" grow={2}>
             <select style={styles.input} value={selectedTemplate} onChange={(event) => applyTemplate(event.target.value)}>
@@ -692,7 +692,7 @@ const CCPSection = ({ site, goBack, user }) => {
           idPrefix="new-method"
         />
         <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 14 }}>
-          <button style={button("#16a34a", "#fff")} onClick={addMethod} disabled={busy || !site}>
+          <button style={button("#1d6d58", "#fff")} onClick={addMethod} disabled={busy || !site}>
             <FaSave /> Save draft
           </button>
         </div>
@@ -728,7 +728,7 @@ const CCPSection = ({ site, goBack, user }) => {
         return (
           <div key={ccp.id} style={styles.card}>
             <div style={{ ...styles.header, marginBottom: 10, flexWrap: "wrap" }}>
-              <FaClipboardCheck color="#2563eb" />
+              <FaClipboardCheck color="#1b6858" />
               <span>{methodRecord.name || "Unnamed method"}</span>
               <span style={tag()}>{methodRecord.category}</span>
               {methodRecord.isCCP ? <span style={tag("#fff7ed", "#9a3412")}>CCP</span> : null}
@@ -754,7 +754,7 @@ const CCPSection = ({ site, goBack, user }) => {
                 />
                 <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>
                   <button style={button()} onClick={() => { setEditingId(null); setEdit(null); }}><FaTimes /> Cancel</button>
-                  <button style={button("#2563eb", "#fff")} onClick={saveEdit} disabled={busy}><FaSave /> Save changes</button>
+                  <button style={button("#1b6858", "#fff")} onClick={saveEdit} disabled={busy}><FaSave /> Save changes</button>
                 </div>
               </>
             ) : (

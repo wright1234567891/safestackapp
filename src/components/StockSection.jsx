@@ -143,8 +143,8 @@ const [wasteReasons, setWasteReasons] = useState([]);
     fontWeight: 600,
   });
 
-  const primaryBtn = button("#22c55e", "#fff");
-  const blueBtn = button("#2563eb", "#fff");
+  const primaryBtn = button("#267a66", "#fff");
+  const blueBtn = button("#1b6858", "#fff");
   const orangeBtn = button("#f97316", "#fff");
   const redBtn = button("#ef4444", "#fff");
   const grayBtn = button();
@@ -733,7 +733,7 @@ const [wasteReasons, setWasteReasons] = useState([]);
     resetMovementForm();
   };
 
-  const useStock = async (item, qty) => {
+  const recordStockUsage = async (item, qty) => {
     if (!item || Number(qty) <= 0) return;
 
     const ref = doc(db, "stockItems", item.id);
@@ -839,7 +839,7 @@ const [wasteReasons, setWasteReasons] = useState([]);
 
   const parseMoney = (str) => {
     if (!str) return null;
-    const m = String(str).match(/(\d+(?:[\.,]\d{2})?)/);
+    const m = String(str).match(/(\d+(?:[.,]\d{2})?)/);
     if (!m) return null;
     return Number(m[1].replace(",", "."));
   };
@@ -848,7 +848,7 @@ const [wasteReasons, setWasteReasons] = useState([]);
     if (!weightStr) return { qty: 1, measurement: "unit", rawWeight: "" };
 
     const s = weightStr.toLowerCase().replace(/\s/g, "");
-    const m = s.match(/(\d+(?:[\.,]\d+)?)(kg|g|l|ml)/i);
+    const m = s.match(/(\d+(?:[.,]\d+)?)(kg|g|l|ml)/i);
 
     if (!m) return { qty: 1, measurement: "unit", rawWeight: weightStr };
 
@@ -874,10 +874,10 @@ const [wasteReasons, setWasteReasons] = useState([]);
 
     for (const line of lines) {
       const priceMatch =
-        line.match(/£\s*\d+(?:[\.,]\d{2})?|\d+(?:[\.,]\d{2})\s*£/i) ||
-        line.match(/\b\d+(?:[\.,]\d{2})\b/);
+        line.match(/£\s*\d+(?:[.,]\d{2})?|\d+(?:[.,]\d{2})\s*£/i) ||
+        line.match(/\b\d+(?:[.,]\d{2})\b/);
 
-      const weightMatch = line.match(/(\d+(?:[\.,]\d+)?)(kg|g|ml|l)\b/i);
+      const weightMatch = line.match(/(\d+(?:[.,]\d+)?)(kg|g|ml|l)\b/i);
 
       let name = line;
 
@@ -1040,7 +1040,7 @@ const [wasteReasons, setWasteReasons] = useState([]);
   return (
     <div style={wrap}>
       <h2 style={title}>
-        Stock Management — <span style={{ color: "#2563eb" }}>{site}</span>
+        Stock Management — <span style={{ color: "#1b6858" }}>{site}</span>
       </h2>
 
       <div style={card}>
@@ -2018,9 +2018,9 @@ const [wasteReasons, setWasteReasons] = useState([]);
       {selectedItem && (
         <div style={card}>
           <div style={sectionHeader}>
-            <FaBoxOpen color="#16a34a" />
+            <FaBoxOpen color="#1d6d58" />
             {movementTitle} —{" "}
-            <span style={{ color: "#16a34a" }}>{selectedItem.name}</span>
+            <span style={{ color: "#1d6d58" }}>{selectedItem.name}</span>
           </div>
 
           <div style={{ ...row, alignItems: "flex-end" }}>
@@ -2128,7 +2128,7 @@ step={selectedItem.measurement === "kg" ? "0.1" : "1"}
                 - Confirm waste
               </button>
             ) : (
-              <button onClick={() => useStock(selectedItem, movementQty)} style={orangeBtn}>
+              <button onClick={() => recordStockUsage(selectedItem, movementQty)} style={orangeBtn}>
                 - Confirm usage
               </button>
             )}

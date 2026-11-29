@@ -255,7 +255,7 @@ createdByUid: data.createdByUid || null,
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "1.5fr 110px 140px",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))",
             gap: 12,
             marginTop: 14,
           }}
@@ -309,7 +309,7 @@ createdByUid: data.createdByUid || null,
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "1fr 180px",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))",
             gap: 12,
             marginTop: 12,
           }}

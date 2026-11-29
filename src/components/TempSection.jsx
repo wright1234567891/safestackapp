@@ -85,8 +85,7 @@ const TempSection = ({ site, user, goBack }) => {
     gap: 8,
   });
 
-  const primaryBtn = button("#22c55e", "#fff");
-  const blueBtn = button("#2563eb", "#fff");
+  const primaryBtn = button("#267a66", "#fff");
   const grayBtn = button();
 
   const grid = {
@@ -232,12 +231,7 @@ const TempSection = ({ site, user, goBack }) => {
       {/* Header */}
       <div style={titleBar}>
         <div>
-          <h2 style={title}>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
-              <FaThermometerHalf color="#2563eb" />
-              Temperature Checks — <span style={{ color: "#2563eb" }}>{site}</span>
-            </span>
-          </h2>
+          <h1 style={title}>Temperature checks</h1>
           <div style={subtitle}>
             Log temperatures for fridges and freezers. Keep records tidy and consistent.
           </div>
@@ -351,8 +345,8 @@ const TempSection = ({ site, user, goBack }) => {
               <button
                 onClick={addRecord}
                 style={primaryBtn}
-                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#16a34a")}
-                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "#22c55e")}
+                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#1d6d58")}
+                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "#267a66")}
                 title="Add temperature record"
               >
                 <FaPlus />

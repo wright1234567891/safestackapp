@@ -290,16 +290,16 @@ export default function HowToSection({ site, user, goBack }) {
                 padding: "12px 14px",
                 borderRadius: 12,
                 border: "none",
-                background: canSaveNew ? "#2563eb" : "#93c5fd",
+                background: canSaveNew ? "#1b6858" : "#a7c3b5",
                 color: "#fff",
                 cursor: canSaveNew ? "pointer" : "not-allowed",
                 fontWeight: 900,
               }}
               onMouseEnter={(e) => {
-                if (canSaveNew) e.currentTarget.style.backgroundColor = "#1d4ed8";
+                if (canSaveNew) e.currentTarget.style.backgroundColor = "#175547";
               }}
               onMouseLeave={(e) => {
-                if (canSaveNew) e.currentTarget.style.backgroundColor = "#2563eb";
+                if (canSaveNew) e.currentTarget.style.backgroundColor = "#1b6858";
               }}
             >
               <FaPlus /> {busy ? "Saving..." : "Save guide"}
@@ -490,7 +490,7 @@ export default function HowToSection({ site, user, goBack }) {
                                   padding: "12px 14px",
                                   borderRadius: 12,
                                   border: "none",
-                                  background: "#16a34a",
+                                  background: "#1d6d58",
                                   color: "#fff",
                                   cursor: busy ? "not-allowed" : "pointer",
                                   fontWeight: 900,

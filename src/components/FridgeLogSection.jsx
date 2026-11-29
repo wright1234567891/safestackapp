@@ -86,7 +86,7 @@ function flagForUseBy(useBy) {
 function flagDot(flag) {
   if (flag === "red") return "#dc2626";
   if (flag === "amber") return "#f59e0b";
-  return "#16a34a";
+  return "#1d6d58";
 }
 
 function stockUseByToDate(useByDate) {
@@ -459,7 +459,7 @@ export default function FridgeLogSection({ site, user, equipment, goBack }) {
           </div>
         ) : (
           <>
-            <div style={{ marginTop: 14, display: "grid", gridTemplateColumns: "220px 1fr 170px", gap: 12 }}>
+            <div style={{ marginTop: 14, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 12 }}>
               <select value={selectedEqId} onChange={(e) => setSelectedEqId(e.target.value)} style={{ ...inputStyle, cursor: "pointer" }}>
                 {coldEquipment.map((eq) => (
                   <option key={eq.id} value={eq.id}>
@@ -491,7 +491,7 @@ export default function FridgeLogSection({ site, user, equipment, goBack }) {
                 style={inputStyle}
               />
 
-              <button onClick={addBatch} disabled={!canAdd} style={btn(canAdd ? "#2563eb" : "#93c5fd", "#fff")}>
+              <button onClick={addBatch} disabled={!canAdd} style={btn(canAdd ? "#1b6858" : "#a7c3b5", "#fff")}>
                 <FaPlus /> {busy ? "Adding..." : "Add"}
               </button>
             </div>
@@ -602,7 +602,7 @@ export default function FridgeLogSection({ site, user, equipment, goBack }) {
 
                               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
                                 {!isEditing && !isStock && (
-                                  <button onClick={() => startEdit(b)} style={btn("#2563eb", "#fff")}>
+                                  <button onClick={() => startEdit(b)} style={btn("#1b6858", "#fff")}>
                                     <FaEdit /> Edit
                                   </button>
                                 )}
@@ -639,7 +639,7 @@ export default function FridgeLogSection({ site, user, equipment, goBack }) {
                                   </div>
                                 )}
 
-                                <div style={{ display: "grid", gridTemplateColumns: "220px 1fr 170px", gap: 12 }}>
+                                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 12 }}>
                                   <select value={editEqId} onChange={(e) => setEditEqId(e.target.value)} style={{ ...inputStyle, cursor: "pointer" }}>
                                     {coldEquipment.map((eq2) => (
                                       <option key={eq2.id} value={eq2.id}>
@@ -653,7 +653,7 @@ export default function FridgeLogSection({ site, user, equipment, goBack }) {
                                   <input type="date" value={editUseByYmd} onChange={(e) => setEditUseByYmd(e.target.value)} style={inputStyle} />
                                 </div>
 
-                                <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: "1fr 170px 170px", gap: 12 }}>
+                                <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 12 }}>
                                   <input value={editNotes} onChange={(e) => setEditNotes(e.target.value)} placeholder="Notes" style={inputStyle} />
 
                                   <input value={editMaxReheats} onChange={(e) => setEditMaxReheats(e.target.value)} style={inputStyle} inputMode="numeric" placeholder="Max reheats" />
@@ -669,7 +669,7 @@ export default function FridgeLogSection({ site, user, equipment, goBack }) {
                                     <FaTimes /> Cancel
                                   </button>
 
-                                  <button onClick={() => saveEdit(b.id)} disabled={editBusy} style={btn(editBusy ? "#93c5fd" : "#16a34a", "#fff")}>
+                                  <button onClick={() => saveEdit(b.id)} disabled={editBusy} style={btn(editBusy ? "#a7c3b5" : "#1d6d58", "#fff")}>
                                     <FaSave /> {editBusy ? "Saving..." : "Save"}
                                   </button>
                                 </div>

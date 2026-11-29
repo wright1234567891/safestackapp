@@ -1,9 +1,14 @@
 // src/components/SitePage.jsx
-import React, { useEffect, useMemo, useState } from "react";
+import React, {
+  useEffect,
+  useMemo,
+  useState,
+  useCallback,
+  lazy,
+  Suspense,
+} from "react";
 import {
-  FaMapMarkerAlt,
   FaChevronRight,
-  FaPlus,
   FaClipboardCheck,
   FaThermometerHalf,
   FaBroom,
@@ -18,21 +23,16 @@ import {
   FaTrashAlt,
   FaRegCalendarCheck,
   FaHome,
-  FaShieldAlt,
-  FaBell,
   FaGripVertical,
-  FaEye,
-  FaEyeSlash,
-FaTruckLoading,
-
-FaClock,
-
+  FaTruckLoading,
+  FaClock,
 } from "react-icons/fa";
 
 import {
   DndContext,
   closestCenter,
   PointerSensor,
+  KeyboardSensor,
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
@@ -41,6 +41,7 @@ import {
   arrayMove,
   rectSortingStrategy,
   useSortable,
+  sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 
@@ -59,26 +60,32 @@ import {
   serverTimestamp,
 } from "firebase/firestore";
 
-import EquipmentManager from "./EquipmentManager";
-import ChecklistSection from "./ChecklistSection";
-import TempSection from "./TempSection";
-import CleaningSection from "./CleaningSection";
-import CookingSection from "./CookingSection";
-import StockSection from "./StockSection";
-import Reports from "./Reports";
-import CCPSection from "./CCPSection";
-import HaccpDashboard from "./HaccpDashboard";
-import DishesSection from "./DishesSection";
-import StaffTrainingSection from "./StaffTrainingSection";
-import StaffManager from "./StaffManager";
-import FridgeLogSection from "./FridgeLogSection";
-import WasteLogSection from "./WasteLogSection";
-import HowToSection from "./HowToSection";
-import MyRota from "./MyRota";
-import GoodsInSection from "./GoodsInSection";
-import AdminSection from "./AdminSection";
-import PreOrdersSection from "./PreOrdersSection";
-import ProductionSection from "./ProductionSection";
+const EquipmentManager = lazy(() => import("./EquipmentManager"));
+const ChecklistSection = lazy(() => import("./ChecklistSection"));
+const TempSection = lazy(() => import("./TempSection"));
+const CleaningSection = lazy(() => import("./CleaningSection"));
+const CookingSection = lazy(() => import("./CookingSection"));
+const StockSection = lazy(() => import("./StockSection"));
+const Reports = lazy(() => import("./Reports"));
+const CCPSection = lazy(() => import("./CCPSection"));
+const HaccpDashboard = lazy(() => import("./HaccpDashboard"));
+const DishesSection = lazy(() => import("./DishesSection"));
+const StaffTrainingSection = lazy(() => import("./StaffTrainingSection"));
+const StaffManager = lazy(() => import("./StaffManager"));
+const FridgeLogSection = lazy(() => import("./FridgeLogSection"));
+const WasteLogSection = lazy(() => import("./WasteLogSection"));
+const HowToSection = lazy(() => import("./HowToSection"));
+const MyRota = lazy(() => import("./MyRota"));
+const GoodsInSection = lazy(() => import("./GoodsInSection"));
+const AdminSection = lazy(() => import("./AdminSection"));
+const PreOrdersSection = lazy(() => import("./PreOrdersSection"));
+const ProductionSection = lazy(() => import("./ProductionSection"));
+
+import AppShell from "./AppShell";
+import VenuePicker from "./VenuePicker";
+import OpeningGate from "./OpeningGate";
+import Dashboard from "./Dashboard";
+import ModuleBoundary from "./ModuleBoundary";
 
 const sites = [
   { id: "thorganby", label: "Thorganby Site" },
@@ -86,7 +93,7 @@ const sites = [
   { id: "newsholme", label: "Newsholme Site" },
   { id: "popups", label: "Pop up Locations" },
   { id: "micklegate", label: "50 Micklegate" },
-  {id: "newgate", label: "12 Newgate" },
+  { id: "newgate", label: "12 Newgate" },
 ];
 
 const siteLabelForId = (id) => sites.find((s) => s.id === id)?.label ?? id;
@@ -108,7 +115,8 @@ const TEMP_LIMITS = {
   Freezer: { max: -18 },
 };
 
-const toDate = (ts) => (ts?.toDate ? ts.toDate() : ts instanceof Date ? ts : null);
+const toDate = (ts) =>
+  ts?.toDate ? ts.toDate() : ts instanceof Date ? ts : null;
 
 const isSameDay = (a, b) =>
   a &&
@@ -119,7 +127,15 @@ const isSameDay = (a, b) =>
 
 const withinLastDays = (d, days) => {
   const now = new Date();
-  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+  const end = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    23,
+    59,
+    59,
+    999,
+  );
   const from = new Date(end);
   from.setDate(end.getDate() - (days - 1));
   from.setHours(0, 0, 0, 0);
@@ -128,7 +144,10 @@ const withinLastDays = (d, days) => {
 };
 
 const sameMonth = (a, b) =>
-  a && b && a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
+  a &&
+  b &&
+  a.getFullYear() === b.getFullYear() &&
+  a.getMonth() === b.getMonth();
 
 const isToday = (d) => {
   const dd = toDate(d);
@@ -136,18 +155,6 @@ const isToday = (d) => {
   const now = new Date();
   return isSameDay(dd, now);
 };
-
-const chip = (bg, fg) => ({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: 6,
-  padding: "6px 10px",
-  borderRadius: 999,
-  fontSize: 12,
-  fontWeight: 700,
-  background: bg,
-  color: fg,
-});
 
 const norm = (s = "") =>
   s
@@ -157,62 +164,11 @@ const norm = (s = "") =>
     .replace(/\s+/g, " ")
     .replace(/[^\w\s]/g, "");
 
-const Donut = ({ size = 130, stroke = 12, percent = 0, label = "", color = "#15985f" }) => {
-  const clamped = Math.max(0, Math.min(100, percent || 0));
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const dash = (clamped / 100) * c;
-
-  return (
-    <div style={{ width: size, height: size, position: "relative" }}>
-      <svg width={size} height={size}>
-        <circle cx={size / 2} cy={size / 2} r={r} stroke="#e5e7eb" strokeWidth={stroke} fill="none" />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          stroke={color}
-          strokeWidth={stroke}
-          fill="none"
-          strokeLinecap="round"
-          strokeDasharray={`${dash} ${c - dash}`}
-          transform={`rotate(-90 ${size / 2} ${size / 2})`}
-        />
-      </svg>
-
-      <div
-        style={{
-          position: "absolute",
-          inset: 0,
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          fontFamily: "'Inter', sans-serif",
-        }}
-      >
-        <div style={{ fontSize: 22, fontWeight: 800, color: "#0f172a" }}>{Math.round(clamped)}%</div>
-        <div style={{ fontSize: 12, color: "#64748b", textAlign: "center" }}>{label}</div>
-      </div>
-    </div>
-  );
-};
-
-const useIsMobile = (breakpoint = 820) => {
-  const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== "undefined" ? window.innerWidth <= breakpoint : false
-  );
-
-  useEffect(() => {
-    const onResize = () => setIsMobile(window.innerWidth <= breakpoint);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [breakpoint]);
-
-  return isMobile;
-};
-
-const buildChecklistsFromTemplates = (siteId, siteTemplateRows, templatesRows) => {
+const buildChecklistsFromTemplates = (
+  siteId,
+  siteTemplateRows,
+  templatesRows,
+) => {
   const tplMap = new Map(templatesRows.map((t) => [t.id, t]));
   const enabledLinks = siteTemplateRows.filter((st) => st.enabled !== false);
 
@@ -253,7 +209,7 @@ const MiniCustomReportChart = ({ report }) => {
   const colours = {
     tempExceptions: "#dc2626",
     stockRisks: "#f97316",
-    checklistIssues: "#2563eb",
+    checklistIssues: "#1b6858",
     wasteEntries: "#7c3aed",
   };
 
@@ -263,7 +219,7 @@ const MiniCustomReportChart = ({ report }) => {
 
   const max = Math.max(
     1,
-    ...data.flatMap((d) => metrics.map((m) => Number(d[m] || 0)))
+    ...data.flatMap((d) => metrics.map((m) => Number(d[m] || 0))),
   );
 
   const x = (i) => pad + (i * (width - pad * 2)) / Math.max(data.length - 1, 1);
@@ -285,7 +241,10 @@ const MiniCustomReportChart = ({ report }) => {
         </div>
       ) : (
         <>
-          <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: 360 }}>
+          <svg
+            viewBox={`0 0 ${width} ${height}`}
+            style={{ width: "100%", height: 360 }}
+          >
             {[0, 0.25, 0.5, 0.75, 1].map((p) => {
               const gy = pad + p * (height - pad * 2);
               return (
@@ -328,7 +287,7 @@ const MiniCustomReportChart = ({ report }) => {
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
-              )
+              ),
             )}
 
             {data.map((d, i) => (
@@ -345,9 +304,23 @@ const MiniCustomReportChart = ({ report }) => {
             ))}
           </svg>
 
-          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 10 }}>
+          <div
+            style={{
+              display: "flex",
+              gap: 12,
+              flexWrap: "wrap",
+              marginTop: 10,
+            }}
+          >
             {metrics.map((metric) => (
-              <span key={metric} style={{ fontSize: 13, fontWeight: 900, color: colours[metric] || "#9333ea" }}>
+              <span
+                key={metric}
+                style={{
+                  fontSize: 13,
+                  fontWeight: 900,
+                  color: colours[metric] || "#9333ea",
+                }}
+              >
                 ● {metricLabels[metric] || metric}
               </span>
             ))}
@@ -358,97 +331,102 @@ const MiniCustomReportChart = ({ report }) => {
   );
 };
 
-const SortableDashboardTile = ({ sec, openSection, editMode, enabled, toggleWidget }) => {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: sec.key,
-  });
-
-  const isGraph = sec.type === "customReport";
-
-  return (
-<div
-  ref={setNodeRef}
-  style={{
-    transform: CSS.Transform.toString(transform),
+const SortableDashboardTile = ({
+  sec,
+  openSection,
+  editMode,
+  enabled,
+  toggleWidget,
+}) => {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
     transition,
-    zIndex: isDragging ? 20 : "auto",
-gridColumn: sec.type === "customReport" ? "1 / -1" : undefined,
-
-  }}
-
->
-      <div
-        className="tile-button"
-        onClick={() => {
-          if (!editMode && !isGraph) openSection(sec);
-        }}
-        style={{
-          position: "relative",
-          width: "100%",
-          background: enabled ? "#fff" : "#f1f5f9",
-          border: enabled ? "1px solid #e5e7eb" : "1px dashed #cbd5e1",
-          borderRadius: 18,
-padding: isGraph ? 18 : "14px 12px",
-
-height: isGraph ? "auto" : 118,
-
-minHeight: isGraph ? 420 : 118,
-
-boxSizing: "border-box",
-
-          display: "flex",
-          flexDirection: "column",
-          alignItems: isGraph ? "stretch" : "center",
-          justifyContent: isGraph ? "flex-start" : "center",
-          cursor: editMode || isGraph ? "default" : "pointer",
-          color: enabled ? "#0f172a" : "#94a3b8",
-          boxShadow: isDragging ? "0 12px 28px rgba(15,23,42,0.16)" : "0 2px 8px rgba(15,23,42,0.04)",
-          opacity: enabled ? 1 : 0.55,
-        }}
-      >
-        {editMode && (
-          <>
-            <span {...attributes} {...listeners} style={{ position: "absolute", top: 10, left: 10, cursor: "grab" }}>
-              <FaGripVertical />
-            </span>
-
-            <span
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleWidget(sec.key);
-              }}
-              style={{
-                position: "absolute",
-                top: 10,
-                right: 10,
-                padding: "6px 9px",
-                borderRadius: 999,
-                background: enabled ? "#dcfce7" : "#fee2e2",
-                color: enabled ? "#15803d" : "#dc2626",
-                fontSize: 11,
-                fontWeight: 800,
-                cursor: "pointer",
-              }}
-            >
-              {enabled ? "ON" : "OFF"}
-            </span>
-          </>
-        )}
-
-        {isGraph ? (
+    isDragging,
+  } = useSortable({ id: sec.key, disabled: !editMode });
+  const isGraph = sec.type === "customReport";
+  return (
+    <div
+      ref={setNodeRef}
+      className={
+        "ss-tool-wrapper " +
+        (isGraph ? "ss-tool-graph " : "") +
+        (!enabled ? "is-hidden" : "")
+      }
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+        zIndex: isDragging ? 20 : "auto",
+      }}
+    >
+      {editMode && (
+        <div className="ss-tool-edit">
+          <button
+            className="ss-drag-handle"
+            {...attributes}
+            {...listeners}
+            aria-label={"Move " + sec.label}
+          >
+            <FaGripVertical />
+          </button>
+          <button
+            className="ss-tool-visibility"
+            aria-label={(enabled ? "Hide " : "Show ") + sec.label}
+            aria-pressed={enabled}
+            onClick={() => toggleWidget(sec.key)}
+          >
+            {enabled ? "Visible" : "Hidden"}
+          </button>
+        </div>
+      )}
+      {isGraph ? (
+        <div className="ss-tool-report">
           <MiniCustomReportChart report={sec.report} />
-        ) : (
-          <>
-            <div style={{ fontSize: 26, color: sec.color || "#0f172a", marginBottom: 10 }}>
-              {sec.icon}
-            </div>
-            <div style={{ fontWeight: 800, fontSize: 15, textAlign: "center" }}>{sec.label}</div>
-            {sec.helper && <div style={{ marginTop: 6, fontSize: 12, color: "#64748b", textAlign: "center" }}>{sec.helper}</div>}
-          </>
-        )}
-      </div>
+        </div>
+      ) : (
+        <button
+          className="ss-tool-card"
+          disabled={editMode}
+          onClick={() => openSection(sec)}
+        >
+          <span className="ss-tool-icon" style={{ color: sec.color }}>
+            {sec.icon}
+          </span>
+          <span>
+            <strong>{sec.label}</strong>
+            <small>
+              {sec.helper || toolDescriptions[sec.key] || "Open workspace"}
+            </small>
+          </span>
+          <FaChevronRight className="ss-tool-arrow" />
+        </button>
+      )}
     </div>
   );
+};
+const toolDescriptions = {
+  checklists: "Your everyday safety routine",
+  temp: "Record and review temperatures",
+  fridgeLog: "Your fridge and freezer records",
+  cleaning: "Keep your kitchen at its best",
+  cooking: "From cooking to safe storage",
+  goodsIn: "Check and record deliveries",
+  stock: "Manage batches and use-by dates",
+  wasteLog: "Track waste and spot patterns",
+  production: "Plan the day’s kitchen jobs",
+  preOrders: "See what’s coming up",
+  myRota: "Your shifts, all in one place",
+  reports: "Turn your records into insight",
+  dishes: "Your dishes and ingredients",
+  howto: "Guidance when you need it",
+  training: "Build a confident team",
+  staff: "Manage your people and rotas",
+  haccpDashboard: "Your food safety plan",
+  ccp: "Manage critical control points",
+  equipment: "Manage your kitchen equipment",
+  admin: "Venue settings and templates",
 };
 const SitePage = ({ user, onLogout }) => {
   const isManager =
@@ -456,6 +434,16 @@ const SitePage = ({ user, onLogout }) => {
     ["chris", "chloe"].includes((user?.name || "").toLowerCase());
 
   const [selectedSite, setSelectedSite] = useState(null);
+  const [dataState, setDataState] = useState({});
+  const [dashboardError, setDashboardError] = useState("");
+  const [todayKey, setTodayKey] = useState(() => new Date().toDateString());
+  useEffect(() => {
+    const timer = window.setInterval(
+      () => setTodayKey(new Date().toDateString()),
+      30000,
+    );
+    return () => window.clearInterval(timer);
+  }, []);
   const [activeSection, setActiveSection] = useState(null);
   const [goodsInContext, setGoodsInContext] = useState(null);
 
@@ -479,23 +467,38 @@ const SitePage = ({ user, onLogout }) => {
   const [stockActionDrafts, setStockActionDrafts] = useState({});
   const [openingComplete, setOpeningComplete] = useState(false);
 
-const [openingBypassed, setOpeningBypassed] = useState(false);
+  const [openingBypassed, setOpeningBypassed] = useState(false);
+  useEffect(() => {
+    setOpeningBypassed(false);
+  }, [todayKey]);
 
   const openingLocked = Boolean(
-    selectedSite && !openingComplete && !openingBypassed
+    selectedSite && !openingComplete && !openingBypassed,
   );
-  const allowedBeforeOpening = ["checklists", "myRota", "goodsIn", "production"];
-
-  const isMobile = useIsMobile();
+  const allowedBeforeOpening = [
+    "checklists",
+    "myRota",
+    "goodsIn",
+    "production",
+  ];
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: { distance: 8 },
-    })
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
   );
 
-  const selectedSiteKeys = useMemo(() => siteKeysForSelected(selectedSite), [selectedSite]);
-  const selectedSiteLabel = useMemo(() => (selectedSite ? siteLabelForId(selectedSite) : ""), [selectedSite]);
+  const selectedSiteKeys = useMemo(
+    () => siteKeysForSelected(selectedSite),
+    [selectedSite],
+  );
+  const selectedSiteLabel = useMemo(
+    () => (selectedSite ? siteLabelForId(selectedSite) : ""),
+    [selectedSite],
+  );
 
   const assumeMissingSiteAsThisVenue = selectedSite === "thorganby";
 
@@ -512,89 +515,131 @@ const [openingBypassed, setOpeningBypassed] = useState(false);
   useEffect(() => {
     if (!selectedSite) return;
 
-    const unsubSiteTemplates = onSnapshot(
+    setDataState({});
+    const subscribe = (key, source, onValue, onError) =>
+      onSnapshot(
+        source,
+        (snapshot) => {
+          onValue(snapshot);
+          setDataState((previous) => ({ ...previous, [key]: "ready" }));
+        },
+        (error) => {
+          onError?.(error);
+          setDataState((previous) => ({ ...previous, [key]: "error" }));
+        },
+      );
+    const unsubSiteTemplates = subscribe(
+      "siteTemplates",
       query(collection(db, "siteTemplates"), where("site", "==", selectedSite)),
-      (snap) => setSiteTemplates(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      () => setSiteTemplates([])
+      (snap) =>
+        setSiteTemplates(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      () => setSiteTemplates([]),
     );
 
-    const unsubTemplates = onSnapshot(
+    const unsubTemplates = subscribe(
+      "templates",
       collection(db, "templates"),
       (snap) => setTemplates(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      () => setTemplates([])
+      () => setTemplates([]),
     );
 
-    const unsubLegacy = onSnapshot(
+    const unsubLegacy = subscribe(
+      "legacy",
       collection(db, "checklists"),
       (snap) => {
-        const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter(filterForSelectedSite);
-        rows.sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+        const rows = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter(filterForSelectedSite);
+        rows.sort(
+          (a, b) =>
+            (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0),
+        );
         setLegacyChecklists(rows);
       },
-      () => setLegacyChecklists([])
+      () => setLegacyChecklists([]),
     );
 
-    const unsubDone = onSnapshot(
+    const unsubDone = subscribe(
+      "completed",
       collection(db, COLLECTIONS.completedChecklists),
       (snap) => {
-        const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter(filterForSelectedSite);
+        const rows = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter(filterForSelectedSite);
         rows.sort(
           (a, b) =>
             (b.completedAt?.toMillis?.() ?? b.createdAt?.toMillis?.() ?? 0) -
-            (a.completedAt?.toMillis?.() ?? a.createdAt?.toMillis?.() ?? 0)
+            (a.completedAt?.toMillis?.() ?? a.createdAt?.toMillis?.() ?? 0),
         );
         setCompleted(rows);
       },
-      () => setCompleted([])
+      () => setCompleted([]),
     );
 
-    const unsubEquip = onSnapshot(
+    const unsubEquip = subscribe(
+      "equipment",
       collection(db, "equipment"),
-      (snap) => setEquipment(snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter(filterForSelectedSite)),
-      () => setEquipment([])
+      (snap) =>
+        setEquipment(
+          snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .filter(filterForSelectedSite),
+        ),
+      () => setEquipment([]),
     );
 
-    const unsubClean = onSnapshot(
+    const unsubClean = subscribe(
+      "cleaning",
       collection(db, COLLECTIONS.cleaningLogs),
-      (snap) => setCleanLogs(snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter(filterForSelectedSite)),
-      () => setCleanLogs([])
+      (snap) =>
+        setCleanLogs(
+          snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .filter(filterForSelectedSite),
+        ),
+      () => setCleanLogs([]),
     );
 
-    const unsubStockBatches = onSnapshot(
+    const unsubStockBatches = subscribe(
+      "stock",
       collection(db, COLLECTIONS.stockBatches),
-      (snap) => setStockBatches(snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter(filterForSelectedSite)),
-      () => setStockBatches([])
+      (snap) =>
+        setStockBatches(
+          snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .filter(filterForSelectedSite),
+        ),
+      () => setStockBatches([]),
     );
 
-    const unsubCustomReports = onSnapshot(
+    const unsubCustomReports = subscribe(
+      "reports",
 
-  query(collection(db, "customReports"), where("site", "==", selectedSite)),
+      query(collection(db, "customReports"), where("site", "==", selectedSite)),
 
-  (snap) => setCustomReports(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      (snap) =>
+        setCustomReports(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
 
-  () => setCustomReports([])
+      () => setCustomReports([]),
+    );
 
-);
+    return () => {
+      unsubSiteTemplates();
 
-return () => {
+      unsubTemplates();
 
-  unsubSiteTemplates();
+      unsubLegacy();
 
-  unsubTemplates();
+      unsubDone();
 
-  unsubLegacy();
+      unsubEquip();
 
-  unsubDone();
+      unsubClean();
 
-  unsubEquip();
+      unsubStockBatches();
 
-  unsubClean();
-
-  unsubStockBatches();
-
-  unsubCustomReports();
-
-};
+      unsubCustomReports();
+    };
   }, [selectedSite, filterForSelectedSite]);
 
   useEffect(() => {
@@ -602,12 +647,12 @@ return () => {
     setChecklists(
       siteTemplates.length > 0
         ? buildChecklistsFromTemplates(selectedSite, siteTemplates, templates)
-        : legacyChecklists
+        : legacyChecklists,
     );
   }, [selectedSite, siteTemplates, templates, legacyChecklists]);
 
   const overview = useMemo(() => {
-    const today = new Date();
+    const today = new Date(todayKey);
 
     const getLatestForChecklist = (cl) => {
       const t = norm(cl.title || "");
@@ -627,7 +672,7 @@ return () => {
       matches.sort(
         (a, b) =>
           (b.completedAt?.toMillis?.() ?? b.createdAt?.toMillis?.() ?? 0) -
-          (a.completedAt?.toMillis?.() ?? a.createdAt?.toMillis?.() ?? 0)
+          (a.completedAt?.toMillis?.() ?? a.createdAt?.toMillis?.() ?? 0),
       );
 
       return matches[0]?.completedAt || matches[0]?.createdAt || null;
@@ -648,9 +693,12 @@ return () => {
 
       buckets[freq].total += 1;
 
-      if (freq === "daily" && latestDate && isSameDay(latestDate, today)) buckets.daily.done += 1;
-      if (freq === "weekly" && latestDate && withinLastDays(latestDate, 7)) buckets.weekly.done += 1;
-      if (freq === "monthly" && latestDate && sameMonth(latestDate, today)) buckets.monthly.done += 1;
+      if (freq === "daily" && latestDate && isSameDay(latestDate, today))
+        buckets.daily.done += 1;
+      if (freq === "weekly" && latestDate && withinLastDays(latestDate, 7))
+        buckets.weekly.done += 1;
+      if (freq === "monthly" && latestDate && sameMonth(latestDate, today))
+        buckets.monthly.done += 1;
     });
 
     let totalDue = 0;
@@ -670,30 +718,32 @@ return () => {
       totalDone = buckets.monthly.done;
       label = totalDue ? `Monthly ${totalDone}/${totalDue}` : "No monthly due";
     } else {
-      totalDue = buckets.daily.total + buckets.weekly.total + buckets.monthly.total;
-      totalDone = buckets.daily.done + buckets.weekly.done + buckets.monthly.done;
+      totalDue =
+        buckets.daily.total + buckets.weekly.total + buckets.monthly.total;
+      totalDone =
+        buckets.daily.done + buckets.weekly.done + buckets.monthly.done;
       label = totalDue ? `${totalDone}/${totalDue} done` : "All clear";
     }
 
     const percent = totalDue ? (totalDone / totalDue) * 100 : 100;
     return { buckets, totalDue, totalDone, percent, label };
-  }, [checklists, completed, overviewMode]);
+  }, [checklists, completed, overviewMode, todayKey]);
 
   useEffect(() => {
-  if (!selectedSite) return;
+    if (!selectedSite) return;
 
-  const openingDoneToday = completed.some((c) => {
-    const title = (c.title || "").toLowerCase();
-    const isOpening = title.includes("opening");
+    const openingDoneToday = completed.some((c) => {
+      const title = (c.title || c.checklistTitle || "").toLowerCase();
+      const isOpening = title.includes("opening");
 
-    const d = c.createdAt?.toDate ? c.createdAt.toDate() : null;
-    const doneToday = d ? isSameDay(d, new Date()) : false;
+      const d = toDate(c.completedAt || c.createdAt);
+      const doneToday = d ? isSameDay(d, new Date()) : false;
 
-    return isOpening && doneToday;
-  });
+      return isOpening && doneToday;
+    });
 
-  setOpeningComplete(openingDoneToday);
-}, [selectedSite, completed]);
+    setOpeningComplete(openingDoneToday);
+  }, [selectedSite, completed, todayKey]);
 
   const todayCompliance = useMemo(() => {
     let clPass = 0;
@@ -714,7 +764,7 @@ return () => {
       });
     });
 
-    const todayStr = new Date().toLocaleDateString();
+    const todayStr = new Date(todayKey).toLocaleDateString();
     let tPass = 0;
     let tTotal = 0;
 
@@ -759,82 +809,80 @@ return () => {
       t: { pass: tPass, total: tTotal },
       c: { pass: cPass, total: cTotal },
     };
-  }, [completed, equipment, cleanLogs]);
+  }, [completed, equipment, cleanLogs, todayKey]);
 
-  const daysUntil = (value) => {
-    if (!value) return null;
+  const daysUntil = useCallback(
+    (value, referenceDay = todayKey) => {
+      if (!value) return null;
 
-    let d;
+      let d;
 
-    if (value?.toDate) {
-      d = value.toDate();
-    } else if (value instanceof Date) {
-      d = value;
-    } else {
-      d = new Date(value);
-    }
+      if (value?.toDate) {
+        d = value.toDate();
+      } else if (value instanceof Date) {
+        d = new Date(value);
+      } else {
+        d = new Date(value);
+      }
 
-    if (Number.isNaN(d.getTime())) return null;
+      if (Number.isNaN(d.getTime())) return null;
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    d.setHours(0, 0, 0, 0);
+      const today = new Date(referenceDay);
+      today.setHours(0, 0, 0, 0);
+      d.setHours(0, 0, 0, 0);
 
-    return Math.ceil((d - today) / (1000 * 60 * 60 * 24));
-  };
+      return Math.ceil((d - today) / (1000 * 60 * 60 * 24));
+    },
+    [todayKey],
+  );
 
-const stockAlerts = useMemo(() => {
+  const stockAlerts = useMemo(() => {
+    return stockBatches
 
-  return stockBatches
+      .filter((batch) => {
+        const status = (batch.status || "active").toString().toLowerCase();
 
-    .filter((batch) => {
+        const remaining = Number(
+          batch.quantityRemaining ?? batch.quantity ?? 0,
+        );
 
-      const status = (batch.status || "active").toString().toLowerCase();
+        if (status === "closed" || remaining <= 0) return false;
 
-      const remaining = Number(batch.quantityRemaining ?? batch.quantity ?? 0);
+        if (!batch.useByDate || batch.needsUseByReview === true) return true;
 
-      if (status === "closed" || remaining <= 0) return false;
+        const days = daysUntil(batch.useByDate, todayKey);
 
-      if (!batch.useByDate || batch.needsUseByReview === true) return true;
+        if (days === null) return false;
 
-      const days = daysUntil(batch.useByDate);
+        if (days < 0) return true;
 
-      if (days === null) return false;
+        const acknowledged =
+          batch.acknowledgedUseByRisk === true &&
+          batch.acknowledgedUseByDate === batch.useByDate;
 
-      if (days < 0) return true;
+        return days <= 3 && !acknowledged;
+      })
 
-      const acknowledged =
+      .sort((a, b) => {
+        const aMissing = !a.useByDate || a.needsUseByReview === true;
 
-        batch.acknowledgedUseByRisk === true &&
+        const bMissing = !b.useByDate || b.needsUseByReview === true;
 
-        batch.acknowledgedUseByDate === batch.useByDate;
+        if (aMissing && !bMissing) return -1;
 
-      return days <= 3 && !acknowledged;
+        if (!aMissing && bMissing) return 1;
 
-    })
+        const aDays = daysUntil(a.useByDate, todayKey) ?? 999;
 
-    .sort((a, b) => {
+        const bDays = daysUntil(b.useByDate, todayKey) ?? 999;
 
-      const aMissing = !a.useByDate || a.needsUseByReview === true;
-
-      const bMissing = !b.useByDate || b.needsUseByReview === true;
-
-      if (aMissing && !bMissing) return -1;
-
-      if (!aMissing && bMissing) return 1;
-
-      const aDays = daysUntil(a.useByDate) ?? 999;
-
-      const bDays = daysUntil(b.useByDate) ?? 999;
-
-      return aDays - bDays;
-
-    });
-
-}, [stockBatches]);
+        return aDays - bDays;
+      });
+  }, [stockBatches, todayKey, daysUntil]);
 
   const stockAlertLabel = (batch) => {
-    if (!batch.useByDate || batch.needsUseByReview === true) return "Missing use-by date";
+    if (!batch.useByDate || batch.needsUseByReview === true)
+      return "Missing use-by date";
 
     const days = daysUntil(batch.useByDate);
 
@@ -844,44 +892,44 @@ const stockAlerts = useMemo(() => {
     return `Use-by in ${days} days`;
   };
 
-const failedTempAlerts = useMemo(() => {
-  const todayStr = new Date().toLocaleDateString();
+  const failedTempAlerts = useMemo(() => {
+    const todayStr = new Date(todayKey).toLocaleDateString();
 
-  return equipment
-    .filter((eq) => eq.type === "Fridge" || eq.type === "Freezer")
-    .map((eq) => {
-      const recs = Array.isArray(eq.records) ? eq.records : [];
+    return equipment
+      .filter((eq) => eq.type === "Fridge" || eq.type === "Freezer")
+      .map((eq) => {
+        const recs = Array.isArray(eq.records) ? eq.records : [];
 
-      const todaysRecords = recs.filter((r) => r?.date === todayStr);
+        const todaysRecords = recs.filter((r) => r?.date === todayStr);
 
-      if (!todaysRecords.length) return null;
+        if (!todaysRecords.length) return null;
 
-      const latest = todaysRecords[todaysRecords.length - 1];
+        const latest = todaysRecords[todaysRecords.length - 1];
 
-      const temp = Number(latest?.temp);
+        const temp = Number(latest?.temp);
 
-      if (Number.isNaN(temp)) return null;
+        if (Number.isNaN(temp)) return null;
 
-      const failed =
-        eq.type === "Fridge"
-          ? temp < TEMP_LIMITS.Fridge.min || temp > TEMP_LIMITS.Fridge.max
-          : temp > TEMP_LIMITS.Freezer.max;
+        const failed =
+          eq.type === "Fridge"
+            ? temp < TEMP_LIMITS.Fridge.min || temp > TEMP_LIMITS.Fridge.max
+            : temp > TEMP_LIMITS.Freezer.max;
 
-      if (!failed) return null;
+        if (!failed) return null;
 
-      return {
-        id: `${eq.id}-${latest.date}`,
-        equipmentName: eq.name || eq.type || "Equipment",
-        equipmentType: eq.type,
-        temp,
-        corrective:
-          latest.corrective ||
-          latest.correctiveAction ||
-          "Corrective action needed",
-      };
-    })
-    .filter(Boolean);
-}, [equipment]);
+        return {
+          id: `${eq.id}-${latest.date}`,
+          equipmentName: eq.name || eq.type || "Equipment",
+          equipmentType: eq.type,
+          temp,
+          corrective:
+            latest.corrective ||
+            latest.correctiveAction ||
+            "Corrective action needed",
+        };
+      })
+      .filter(Boolean);
+  }, [equipment, todayKey]);
 
   const updateStockBatchUseBy = async (batchId, useByDate) => {
     if (!useByDate) {
@@ -909,41 +957,34 @@ const failedTempAlerts = useMemo(() => {
     }
   };
 
-   const acknowledgeStockRisk = async (batch) => {
-
+  const acknowledgeStockRisk = async (batch) => {
     if (!batch?.id || !batch.useByDate) return;
 
     try {
-
       await updateDoc(doc(db, "stockBatches", batch.id), {
-
         acknowledgedUseByRisk: true,
 
         acknowledgedUseByDate: batch.useByDate,
 
         acknowledgedAt: serverTimestamp(),
 
-        acknowledgedBy: user?.name || user?.displayName || user?.email || "Unknown",
+        acknowledgedBy:
+          user?.name || user?.displayName || user?.email || "Unknown",
 
         updatedAt: serverTimestamp(),
-
       });
-
     } catch (error) {
-
       console.error("Error acknowledging stock risk:", error);
 
       alert("Failed to acknowledge stock risk.");
-
     }
-
   };
 
   const quickAdjustStockBatch = async (batch, type, qtyToAdjust) => {
     const availableQty = Number(batch.quantityRemaining ?? batch.quantity ?? 0);
     const qty = Number(qtyToAdjust);
 
-    if (!batch?.id || !batch.stockItemId || qty <= 0) {
+    if (!batch?.id || !batch.stockItemId || !Number.isFinite(qty) || qty <= 0) {
       alert("Enter a valid quantity first.");
       return;
     }
@@ -1006,10 +1047,10 @@ const failedTempAlerts = useMemo(() => {
     }
   };
 
-  const { buckets, totalDue, totalDone, percent, label } = overview;
-
   const resetSite = () => {
     setSelectedSite(null);
+    setDataState({});
+    setDashboardError("");
     setActiveSection(null);
     setGoodsInContext(null);
     setEditDashboard(false);
@@ -1026,38 +1067,145 @@ const failedTempAlerts = useMemo(() => {
     setOpeningBypassed(false);
   };
 
-  const sections = useMemo(() => [
-    { label: "Dashboard", key: "dashboard", icon: <FaHome size={17} /> },
-    { label: "Checklists", key: "checklists", icon: <FaClipboardCheck size={17} />, color: "#15985f" },
-    { label: "Temp Checks", key: "temp", icon: <FaThermometerHalf size={17} />, color: "#dc2626" },
-    { label: "Fridge Log", key: "fridgeLog", icon: <FaThermometerHalf size={17} />, color: "#0284c7" },
-    { label: "Waste Log", key: "wasteLog", icon: <FaTrashAlt size={17} />, color: "#111827" },
-    { label: "My Rota", key: "myRota", icon: <FaRegCalendarCheck size={17} />, color: "#111827" },
-    { label: "How To", key: "howto", icon: <FaUtensils size={17} />, color: "#111827" },
-    { label: "Cleaning", key: "cleaning", icon: <FaBroom size={17} />, color: "#15985f" },
-{ label: "Cooking & Cooling", key: "cooking", icon: <FaDrumstickBite size={17} />, color: "#f59e0b" },
+  const sections = useMemo(
+    () => [
+      { label: "Dashboard", key: "dashboard", icon: <FaHome size={17} /> },
+      {
+        label: "Checklists",
+        key: "checklists",
+        icon: <FaClipboardCheck size={17} />,
+        color: "#267a66",
+      },
+      {
+        label: "Temp Checks",
+        key: "temp",
+        icon: <FaThermometerHalf size={17} />,
+        color: "#dc2626",
+      },
+      {
+        label: "Fridge Log",
+        key: "fridgeLog",
+        icon: <FaThermometerHalf size={17} />,
+        color: "#0284c7",
+      },
+      {
+        label: "Waste Log",
+        key: "wasteLog",
+        icon: <FaTrashAlt size={17} />,
+        color: "#111827",
+      },
+      {
+        label: "My Rota",
+        key: "myRota",
+        icon: <FaRegCalendarCheck size={17} />,
+        color: "#111827",
+      },
+      {
+        label: "How To",
+        key: "howto",
+        icon: <FaUtensils size={17} />,
+        color: "#111827",
+      },
+      {
+        label: "Cleaning",
+        key: "cleaning",
+        icon: <FaBroom size={17} />,
+        color: "#267a66",
+      },
+      {
+        label: "Cooking & Cooling",
+        key: "cooking",
+        icon: <FaDrumstickBite size={17} />,
+        color: "#f59e0b",
+      },
 
-{ label: "Goods In", key: "goodsIn", icon: <FaTruckLoading size={17} />, color: "#2563eb" },
+      {
+        label: "Goods In",
+        key: "goodsIn",
+        icon: <FaTruckLoading size={17} />,
+        color: "#1b6858",
+      },
 
-{ label: "Pre Orders", key: "preOrders", icon: <FaClock size={17} />, color: "#15803d" },
-{ label: "Production Schedule", key: "production", icon: <FaClock size={17} />, color: "#15803d" },
+      {
+        label: "Pre Orders",
+        key: "preOrders",
+        icon: <FaClock size={17} />,
+        color: "#1b604e",
+      },
+      {
+        label: "Production Schedule",
+        key: "production",
+        icon: <FaClock size={17} />,
+        color: "#1b604e",
+      },
 
-{ label: "Stock", key: "stock", icon: <FaBoxes size={17} />, color: "#7c3aed" },
+      {
+        label: "Stock",
+        key: "stock",
+        icon: <FaBoxes size={17} />,
+        color: "#7c3aed",
+      },
 
-{ label: "Reports", key: "reports", icon: <FaChartBar size={17} />, color: "#9333ea" },
-    { label: "Dishes", key: "dishes", icon: <FaUtensils size={17} />, color: "#0284c7" },
-    { label: "Staff Training", key: "training", icon: <FaUserGraduate size={17} />, color: "#0284c7" },
-    ...(isManager ? [{ label: "Staff", key: "staff", icon: <FaUserCheck size={17} />, color: "#111827" }] : []),
-    { label: "HACCP Dashboard", key: "haccpDashboard", icon: <FaExclamationTriangle size={17} />, color: "#15985f" },
-    { label: "CCPs", key: "ccp", icon: <FaExclamationTriangle size={17} />, color: "#dc2626" },
-{ label: "Add Equipment", key: "equipment", icon: <FaTools size={17} />, color: "#111827" },
+      {
+        label: "Reports",
+        key: "reports",
+        icon: <FaChartBar size={17} />,
+        color: "#9333ea",
+      },
+      {
+        label: "Dishes",
+        key: "dishes",
+        icon: <FaUtensils size={17} />,
+        color: "#0284c7",
+      },
+      {
+        label: "Staff Training",
+        key: "training",
+        icon: <FaUserGraduate size={17} />,
+        color: "#0284c7",
+      },
+      ...(isManager
+        ? [
+            {
+              label: "Staff",
+              key: "staff",
+              icon: <FaUserCheck size={17} />,
+              color: "#111827",
+            },
+          ]
+        : []),
+      {
+        label: "HACCP Dashboard",
+        key: "haccpDashboard",
+        icon: <FaExclamationTriangle size={17} />,
+        color: "#267a66",
+      },
+      {
+        label: "CCPs",
+        key: "ccp",
+        icon: <FaExclamationTriangle size={17} />,
+        color: "#dc2626",
+      },
+      {
+        label: "Add Equipment",
+        key: "equipment",
+        icon: <FaTools size={17} />,
+        color: "#111827",
+      },
 
-...(isManager
-
-  ? [{ label: "Admin", key: "admin", icon: <FaTools size={17} />, color: "#111827" }]
-
-  : []),
-  ], [isManager]);
+      ...(isManager
+        ? [
+            {
+              label: "Admin",
+              key: "admin",
+              icon: <FaTools size={17} />,
+              color: "#111827",
+            },
+          ]
+        : []),
+    ],
+    [isManager],
+  );
 
   const defaultDashboardSections = useMemo(
     () => [
@@ -1066,7 +1214,7 @@ const failedTempAlerts = useMemo(() => {
         label: "Opening Checklist",
         key: "shortcutOpeningChecklist",
         icon: <FaClipboardCheck size={17} />,
-        color: "#16a34a",
+        color: "#1d6d58",
         shortcutTo: "checklists",
         helper: "Jump straight to checklists",
       },
@@ -1095,30 +1243,37 @@ const failedTempAlerts = useMemo(() => {
         helper: "Open fridge records",
       },
       ...customReports.map((report) => ({
+        label: report.title || "Custom Report",
 
-  label: report.title || "Custom Report",
+        key: `customReport_${report.id}`,
 
-  key: `customReport_${report.id}`,
+        icon: <FaChartBar size={17} />,
 
-  icon: <FaChartBar size={17} />,
+        color: "#9333ea",
 
-  color: "#9333ea",
+        shortcutTo: "reports",
 
-  shortcutTo: "reports",
-
-type: "customReport",
-report,
-helper: `${report.period || "Custom"} · ${(report.metrics || []).length} metric(s)`,
-})),
+        type: "customReport",
+        report,
+        helper: `${report.period || "Custom"} · ${(report.metrics || []).length} metric(s)`,
+      })),
     ],
-[sections, stockAlerts.length, todayCompliance.t.total, todayCompliance.t.pass, customReports]
+    [
+      sections,
+      stockAlerts.length,
+      todayCompliance.t.total,
+      todayCompliance.t.pass,
+      customReports,
+    ],
   );
 
   const dashboardConfigId = selectedSite
     ? `${selectedSite}_${user?.uid || user?.email || user?.name || "default"}`
     : null;
 
-  const dashboardConfigRef = dashboardConfigId ? doc(db, "dashboardConfigs", dashboardConfigId) : null;
+  const dashboardConfigRef = dashboardConfigId
+    ? doc(db, "dashboardConfigs", dashboardConfigId)
+    : null;
 
   const dashboardSections = useMemo(() => {
     if (!dashboardConfig) return defaultDashboardSections;
@@ -1130,7 +1285,7 @@ helper: `${report.period || "Custom"} · ${(report.metrics || []).length} metric
       .filter(Boolean);
 
     const missing = defaultDashboardSections.filter(
-      (s) => !(dashboardConfig.order || []).includes(s.key)
+      (s) => !(dashboardConfig.order || []).includes(s.key),
     );
 
     return [...ordered, ...missing];
@@ -1151,16 +1306,23 @@ helper: `${report.period || "Custom"} · ${(report.metrics || []).length} metric
 
     setDashboardConfig(nextConfig);
 
-    await setDoc(
-      dashboardConfigRef,
-      {
-        ...nextConfig,
-        site: selectedSite,
-        userId: user?.uid || user?.email || user?.name || "default",
-        updatedAt: new Date().toISOString(),
-      },
-      { merge: true }
-    );
+    try {
+      await setDoc(
+        dashboardConfigRef,
+        {
+          ...nextConfig,
+          site: selectedSite,
+          userId: user?.uid || user?.email || user?.name || "default",
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true },
+      );
+      setDashboardError("");
+    } catch {
+      setDashboardError(
+        "Your dashboard changes couldn’t be saved. Please try again.",
+      );
+    }
   };
 
   const toggleWidget = async (key) => {
@@ -1194,6 +1356,7 @@ helper: `${report.period || "Custom"} · ${(report.metrics || []).length} metric
   };
 
   const openSection = (sectionKey) => {
+    if (sectionKey === "dashboard") return setActiveSection(null);
     if (openingLocked && !allowedBeforeOpening.includes(sectionKey)) {
       setActiveSection(null);
       return;
@@ -1209,1063 +1372,372 @@ helper: `${report.period || "Custom"} · ${(report.metrics || []).length} metric
     return openSection(sec.key);
   };
   const bypassOpening = async () => {
-
-  await addDoc(collection(db, "shiftLogs"), {
-
-    site: selectedSite,
-
-    userId: user?.uid || null,
-
-    userName: user?.name || user?.email || "Unknown",
-
-    role: user?.role || "Unknown",
-
-    type: "opening-bypassed",
-
-    createdAt: serverTimestamp(),
-
-  });
-
-  setOpeningBypassed(true);
-
-};
-
-  useEffect(() => {
-    if (!selectedSite || !dashboardConfigRef) return;
-
-    let cancelled = false;
-
-    const loadDashboardConfig = async () => {
-      const snap = await getDoc(dashboardConfigRef);
-
-      if (cancelled) return;
-
-if (snap.exists()) {
-  const saved = snap.data();
-
-  const defaultKeys = defaultDashboardSections.map((s) => s.key);
-  const savedOrder = saved.order || [];
-  const savedEnabled = saved.enabledKeys || [];
-
-  const newKeys = defaultKeys.filter((key) => !savedOrder.includes(key));
-
-const mergedConfig = {
-
-  ...saved,
-
-  order: [
-
-    ...savedOrder.filter((key) => defaultKeys.includes(key)),
-
-    ...newKeys,
-
-  ],
-
-  enabledKeys: Array.isArray(saved.enabledKeys)
-
-    ? saved.enabledKeys.filter((key) => defaultKeys.includes(key))
-
-    : defaultKeys,
-
-};
-
-  setDashboardConfig(mergedConfig);
-
-  await setDoc(
-    dashboardConfigRef,
-    {
-      ...mergedConfig,
+    await addDoc(collection(db, "shiftLogs"), {
       site: selectedSite,
-      userId: user?.uid || user?.email || user?.name || "default",
-      updatedAt: new Date().toISOString(),
-    },
-    { merge: true }
+
+      userId: user?.uid || null,
+
+      userName: user?.name || user?.email || "Unknown",
+
+      role: user?.role || "Unknown",
+
+      type: "opening-bypassed",
+
+      createdAt: serverTimestamp(),
+    });
+
+    setOpeningBypassed(true);
+  };
+
+  const defaultDashboardKeys = useMemo(
+    () => defaultDashboardSections.map((section) => section.key),
+    [defaultDashboardSections],
   );
-} else {
-        const initialConfig = {
-          order: defaultDashboardSections.map((s) => s.key),
-          enabledKeys: defaultDashboardSections.map((s) => s.key),
-        };
-
-        setDashboardConfig(initialConfig);
-        await setDoc(
-          dashboardConfigRef,
-          {
-            ...initialConfig,
-            site: selectedSite,
-            userId: user?.uid || user?.email || user?.name || "default",
-            createdAt: new Date().toISOString(),
-          },
-          { merge: true }
-        );
-      }
-    };
-
-    loadDashboardConfig().catch(console.error);
-
+  const dashboardKeysSignature = defaultDashboardKeys.join("|");
+  useEffect(() => {
+    if (!dashboardConfigId) return;
+    let cancelled = false;
+    getDoc(doc(db, "dashboardConfigs", dashboardConfigId))
+      .then((snap) => {
+        if (cancelled) return;
+        if (!snap.exists()) {
+          setDashboardConfig(null);
+          return;
+        }
+        const saved = snap.data();
+        const keys = dashboardKeysSignature.split("|");
+        const order = saved.order || [];
+        setDashboardConfig({
+          ...saved,
+          order: [
+            ...order.filter((key) => keys.includes(key)),
+            ...keys.filter((key) => !order.includes(key)),
+          ],
+          enabledKeys: Array.isArray(saved.enabledKeys)
+            ? saved.enabledKeys.filter((key) => keys.includes(key))
+            : keys,
+        });
+      })
+      .catch(() => {
+        if (!cancelled)
+          setDashboardError(
+            "Saved dashboard preferences couldn’t load. Showing your default tools.",
+          );
+      });
     return () => {
       cancelled = true;
     };
-  }, [selectedSite, user?.uid, user?.email, user?.name, defaultDashboardSections]);
+  }, [dashboardConfigId, dashboardKeysSignature]);
 
-  if (!selectedSite) {
+  const loading = Object.keys(dataState).length < 8;
+  const recordsError = Object.values(dataState).includes("error");
+  const openingLoading =
+    !dataState.completed ||
+    !dataState.templates ||
+    !dataState.siteTemplates ||
+    !dataState.legacy;
+  const openingError = [
+    "completed",
+    "templates",
+    "siteTemplates",
+    "legacy",
+  ].some((key) => dataState[key] === "error");
+  if (!selectedSite)
     return (
-      <div style={{ minHeight: "100vh", background: "linear-gradient(135deg, #073b3a 0%, #0b4d4b 45%, #0f5c59 100%)", padding: 24, fontFamily: "'Inter', sans-serif" }}>
-        <div style={{ maxWidth: 520, margin: "0 auto", padding: "34px 0" }}>
-          <div style={{ textAlign: "center", color: "#fff", marginBottom: 24 }}>
-            <div style={{ fontSize: 34, fontWeight: 800, letterSpacing: -0.6 }}>Safe<span style={{ color: "#4ade80" }}>Stack</span></div>
-            <div style={{ marginTop: 6, opacity: 0.84, fontSize: 14 }}>Choose a venue</div>
-          </div>
-
-          <div style={{ display: "grid", gap: 14 }}>
-            {sites.map((s) => (
-              <button
-                key={s.id}
-                onClick={() => setSelectedSite(s.id)}
-                style={{
-                  width: "100%",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  background: "rgba(255,255,255,0.96)",
-                  border: "1px solid rgba(255,255,255,0.6)",
-                  borderRadius: 18,
-                  padding: "18px 20px",
-                  boxShadow: "0 4px 14px rgba(15,23,42,0.08)",
-                  cursor: "pointer",
-                  textAlign: "left",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                  <span style={{ width: 38, height: 38, borderRadius: 12, background: "#ecfdf5", display: "grid", placeItems: "center", color: "#15803d" }}>
-                    <FaMapMarkerAlt />
-                  </span>
-                  <div>
-                    <div style={{ fontWeight: 800, color: "#0f172a" }}>{s.label}</div>
-                    <div style={{ fontSize: 12, color: "#64748b" }}>Open site dashboard</div>
-                  </div>
-                </div>
-                <FaChevronRight color="#94a3b8" />
-              </button>
-            ))}
-
-            <button
-              onClick={() => alert("Setup new venue flow coming soon")}
-              style={{
-                width: "100%",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                background: "rgba(255,255,255,0.1)",
-                color: "#fff",
-                border: "1px solid rgba(255,255,255,0.22)",
-                borderRadius: 18,
-                padding: "18px 20px",
-                cursor: "pointer",
-                textAlign: "left",
-                fontWeight: 700,
-              }}
-            >
-              <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <FaPlus /> Set up a new venue
-              </span>
-              <FaChevronRight />
-            </button>
-          </div>
-
-          <button
-            onClick={onLogout}
-            style={{
-              marginTop: 22,
-              width: "100%",
-              padding: "14px 18px",
-              borderRadius: 14,
-              cursor: "pointer",
-              backgroundColor: "#dc2626",
-              color: "#fff",
-              border: "none",
-              fontWeight: 800,
-            }}
-          >
-            Logout
-          </button>
-        </div>
-      </div>
+      <VenuePicker
+        sites={sites}
+        user={user}
+        onSelect={setSelectedSite}
+        onLogout={onLogout}
+      />
     );
-  }
 
-  console.log("Opening workflow check:", {
-
-  selectedSite,
-
-  openingComplete,
-
-  openingBypassed,
-
-  activeSection,
-
-  isManager,
-
-  user,
-
-});
-
-  if (
-    openingLocked &&
-    !allowedBeforeOpening.includes(activeSection)
-  ) {
   return (
-    <div style={{ minHeight: "100vh", background: "#f8fafc", padding: 24, fontFamily: "'Inter', sans-serif" }}>
-      <div className="safestack-card" style={{ maxWidth: 560, margin: "60px auto", padding: 28 }}>
-        <h1 style={{ marginTop: 0, color: "#0f172a" }}>Before opening</h1>
-
-        <p style={{ color: "#64748b", fontSize: 15 }}>
-          Complete the opening checks before using the dashboard.
-        </p>
-
-<button
-
-          onClick={() => setActiveSection("checklists")}
-
-          style={{
-
-            width: "100%",
-
-            marginTop: 18,
-
-            padding: "14px 16px",
-
-            borderRadius: 12,
-
-            border: "none",
-
-            background: "#15803d",
-
-            color: "#fff",
-
-            fontWeight: 900,
-
-            cursor: "pointer",
-
-          }}
-
+    <AppShell
+      user={user}
+      siteLabel={selectedSiteLabel}
+      activeSection={activeSection}
+      sections={sections}
+      onNavigate={openSection}
+      onChangeSite={resetSite}
+      onLogout={onLogout}
+      openingLocked={openingLocked}
+      allowedBeforeOpening={allowedBeforeOpening}
+    >
+      {(openingLocked || openingLoading || openingError) &&
+      !allowedBeforeOpening.includes(activeSection) ? (
+        <OpeningGate
+          siteLabel={selectedSiteLabel}
+          isManager={isManager}
+          onOpen={openSection}
+          onOverride={bypassOpening}
+          onChangeSite={resetSite}
+          loading={openingLoading}
+          error={openingError}
+        />
+      ) : (
+        <ModuleBoundary
+          key={activeSection || "dashboard"}
+          onBack={() => setActiveSection(null)}
         >
-
-          Start opening checklist
-
-        </button>
-
-        <button
-          onClick={() => setActiveSection("myRota")}
-          style={{
-            width: "100%",
-            marginTop: 10,
-            padding: "12px 16px",
-            borderRadius: 12,
-            border: "1px solid #e5e7eb",
-            background: "#fff",
-            color: "#0f172a",
-            fontWeight: 800,
-            cursor: "pointer",
-          }}
-        >
-          View my rota
-        </button>
-        <button
-          onClick={() => setActiveSection("production")}
-          style={{ width: "100%", marginTop: 10, padding: "12px 16px", borderRadius: 12,
-            border: "1px solid #e5e7eb", background: "#fff", color: "#0f172a", fontWeight: 800, cursor: "pointer" }}
-        >View production schedule</button>
-
-        <button
-
-          onClick={resetSite}
-
-          style={{
-
-            width: "100%",
-
-            marginTop: 10,
-
-            padding: "12px 16px",
-
-            borderRadius: 12,
-
-            border: "1px solid #e5e7eb",
-
-            background: "#fff",
-
-            color: "#0f172a",
-
-            fontWeight: 800,
-
-            cursor: "pointer",
-
-          }}
-
-        >
-
-          Back to choose venue
-
-        </button>
-
-        {isManager && (
-          <button
-            onClick={bypassOpening}
-            style={{
-              width: "100%",
-              marginTop: 10,
-              padding: "12px 16px",
-              borderRadius: 12,
-              border: "1px solid #e5e7eb",
-              background: "#fff",
-              color: "#0f172a",
-              fontWeight: 800,
-              cursor: "pointer",
-            }}
+          <Suspense
+            fallback={
+              <div className="ss-loading" role="status">
+                <span className="ss-loading-dot" />
+                Loading your workspace…
+              </div>
+            }
           >
-            Manager override — go to dashboard
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-  return (
-    <div style={{ minHeight: "100vh", background: "#f8fafc", fontFamily: "'Inter', sans-serif" }}>
-      <style>{`
-        .safestack-shell {
-          display: grid;
-          grid-template-columns: 260px 1fr;
-          min-height: 100vh;
-        }
+            <div className={activeSection ? "ss-module" : "ss-dashboard-wrap"}>
+              {activeSection === "checklists" ? (
+                <ChecklistSection
+                  goBack={() => setActiveSection(null)}
 
-        .safestack-sidebar {
-          background: linear-gradient(180deg, #073b3a 0%, #063230 100%);
-          color: #fff;
-          padding: 24px 16px;
-          position: sticky;
-          top: 0;
-          height: 100vh;
-          overflow-y: auto;
-        }
+                  site={selectedSite}
 
-        .safestack-main {
-          min-width: 0;
-          padding: 28px;
-        }
+                  user={user}
 
-        .safestack-card {
-          background: rgba(255,255,255,0.97);
-          border: 1px solid #e5e7eb;
-          border-radius: 18px;
-          box-shadow: 0 4px 14px rgba(15,23,42,0.06);
-        }
+                  preOpeningMode={openingLocked}
 
-        .nav-button:hover {
-          background: rgba(255,255,255,0.14) !important;
-        }
-.tile-button:hover,
+                  onOpenGoodsIn={({ supplier, deliveryDate }) => {
+                    setGoodsInContext({
+                      fromOpening: true,
 
-.alert-card:hover {
+                      returnTo: "checklists",
 
-  box-shadow: 0 8px 20px rgba(15,23,42,0.08) !important;
+                      supplier: supplier || "",
 
-  background: #fff !important;
+                      deliveryDate: deliveryDate || "",
+                    });
 
-}
-
-        @media (max-width: 820px) {
-          .safestack-shell {
-            grid-template-columns: 1fr;
-          }
-
-          .safestack-sidebar {
-            display: none;
-          }
-
-          .safestack-main {
-            padding: 16px;
-          }
-        }
-      `}</style>
-
-      <div className="safestack-shell">
-        <aside className="safestack-sidebar">
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 26 }}>
-            <div style={{ color: "#4ade80", fontSize: 28 }}>
-              <FaShieldAlt />
-            </div>
-            <div style={{ fontSize: 24, fontWeight: 800, letterSpacing: -0.6 }}>
-              SAFE<span style={{ color: "#4ade80" }}>STACK</span>
-            </div>
-          </div>
-
-          <div className="nav-list" style={{ display: "grid", gap: 7 }}>
-            {(openingLocked
-              ? sections.filter((sec) => allowedBeforeOpening.includes(sec.key))
-              : sections
-            ).map((sec) => {
-              const active = sec.key === "dashboard" && !activeSection;
-              return (
-                <button
-                  key={sec.key}
-                  className="nav-button"
-                  onClick={() => openSection(sec.key)}
-                  style={{
-                    width: "100%",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 12,
-                    border: "none",
-                    borderRadius: 12,
-                    padding: "11px 12px",
-                    cursor: "pointer",
-                    background: active ? "linear-gradient(135deg, #16a34a, #15803d)" : "transparent",
-                    color: "#fff",
-                    fontWeight: active ? 800 : 600,
-                    transition: "all 0.18s ease",
-                    textAlign: "left",
+                    setActiveSection("goodsIn");
                   }}
+
+                  onOpeningComplete={() => {
+                    setOpeningComplete(true);
+
+                    setGoodsInContext(null);
+
+                    setActiveSection(null);
+                  }}
+                />
+              ) : activeSection === "equipment" ? (
+                <EquipmentManager
+                  goBack={() => setActiveSection(null)}
+                  tempChecks={tempChecks}
+                  setTempChecks={setTempChecks}
+                  site={selectedSite}
+                  user={user}
+                />
+              ) : activeSection === "temp" ? (
+                <TempSection
+                  goBack={() => setActiveSection(null)}
+                  tempChecks={tempChecks.filter(
+                    (e) =>
+                      selectedSiteKeys.includes(e.site) &&
+                      (e.type === "Fridge" || e.type === "Freezer"),
+                  )}
+                  setTempChecks={setTempChecks}
+                  site={selectedSite}
+                  user={user}
+                />
+              ) : activeSection === "fridgeLog" ? (
+                <FridgeLogSection
+                  goBack={() => setActiveSection(null)}
+                  site={selectedSite}
+                  user={user}
+                  equipment={equipment}
+                />
+              ) : activeSection === "wasteLog" ? (
+                <WasteLogSection
+                  goBack={() => setActiveSection(null)}
+                  site={selectedSite}
+                  user={user}
+                />
+              ) : activeSection === "howto" ? (
+                <HowToSection
+                  site={selectedSite}
+                  user={user}
+                  goBack={() => setActiveSection(null)}
+                />
+              ) : activeSection === "cleaning" ? (
+                <CleaningSection
+                  goBack={() => setActiveSection(null)}
+                  site={selectedSite}
+                  user={user}
+                  cleaningRecords={cleaningRecords}
+                  setCleaningRecords={setCleaningRecords}
+                />
+              ) : activeSection === "cooking" ? (
+                <CookingSection
+                  goBack={() => setActiveSection(null)}
+                  cookingEquipment={tempChecks.filter(
+                    (e) =>
+                      selectedSiteKeys.includes(e.site) && e.type === "Cooking",
+                  )}
+                  setTempChecks={setTempChecks}
+                  site={selectedSite}
+                  user={user}
+                />
+              ) : activeSection === "goodsIn" ? (
+                <GoodsInSection
+                  goBack={() => {
+                    const returnTo = goodsInContext?.returnTo;
+
+                    setGoodsInContext(null);
+
+                    setActiveSection(
+                      returnTo === "checklists" ? "checklists" : null,
+                    );
+                  }}
+
+                  site={selectedSite}
+
+                  user={user}
+
+                  initialDeliveryDate={goodsInContext?.deliveryDate || ""}
+
+                  initialSupplier={goodsInContext?.supplier || ""}
+
+                  openingMode={goodsInContext?.fromOpening === true}
+
+                  onDeliverySaved={() => {
+                    setGoodsInContext(null);
+
+                    setActiveSection("checklists");
+                  }}
+                />
+              ) : activeSection === "production" ? (
+                <ProductionSection
+                  goBack={() => setActiveSection(null)}
+                  site={selectedSite}
+                  user={user}
+                  isManager={isManager}
+                />
+              ) : activeSection === "preOrders" ? (
+                <PreOrdersSection
+                  goBack={() => setActiveSection(null)}
+                  site={selectedSite}
+                  user={user}
+                />
+              ) : activeSection === "stock" ? (
+                <StockSection
+                  goBack={() => setActiveSection(null)}
+                  site={selectedSite}
+                  user={user}
+                />
+              ) : activeSection === "reports" ? (
+                <Reports
+                  goBack={() => setActiveSection(null)}
+                  site={selectedSite}
+                  user={user}
+                />
+              ) : activeSection === "ccp" ? (
+                <CCPSection
+                  goBack={() => setActiveSection(null)}
+                  site={selectedSite}
+                  user={user}
+                />
+              ) : activeSection === "haccpDashboard" ? (
+                <HaccpDashboard
+                  goBack={() => setActiveSection(null)}
+                  site={selectedSite}
+                />
+              ) : activeSection === "dishes" ? (
+                <DishesSection
+                  goBack={() => setActiveSection(null)}
+                  site={selectedSite}
+                  user={user}
+                />
+              ) : activeSection === "training" ? (
+                <StaffTrainingSection
+                  goBack={() => setActiveSection(null)}
+                  site={selectedSite}
+                  user={user}
+                />
+              ) : activeSection === "myRota" ? (
+                <MyRota goBack={() => setActiveSection(null)} user={user} />
+              ) : activeSection === "staff" ? (
+                <StaffManager
+                  goBack={() => setActiveSection(null)}
+                  user={user}
+                />
+              ) : activeSection === "admin" ? (
+                <AdminSection
+                  goBack={() => setActiveSection(null)}
+                  site={selectedSite}
+                  user={user}
+                />
+              ) : (
+                <Dashboard
+                  user={user}
+                  siteLabel={selectedSiteLabel}
+                  overview={overview}
+                  overviewMode={overviewMode}
+                  setOverviewMode={setOverviewMode}
+                  compliance={todayCompliance}
+                  failedTemps={failedTempAlerts}
+                  stockAlerts={stockAlerts}
+                  stockAlertLabel={stockAlertLabel}
+                  stockUseByDrafts={stockUseByDrafts}
+                  setStockUseByDrafts={setStockUseByDrafts}
+                  stockActionDrafts={stockActionDrafts}
+                  setStockActionDrafts={setStockActionDrafts}
+                  updateUseBy={updateStockBatchUseBy}
+                  adjustStock={quickAdjustStockBatch}
+                  acknowledgeStock={acknowledgeStockRisk}
+                  daysUntil={daysUntil}
+                  onOpen={openSection}
+                  editDashboard={editDashboard}
+                  setEditDashboard={setEditDashboard}
+                  error={recordsError}
+                  loading={loading}
                 >
-                  <span style={{ width: 22, display: "grid", placeItems: "center" }}>{sec.icon}</span>
-                  <span style={{ fontSize: 14 }}>{sec.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div style={{ marginTop: 28, padding: 12, borderRadius: 14, background: "rgba(255,255,255,0.08)" }}>
-            <div style={{ fontSize: 12, opacity: 0.72, fontWeight: 700 }}>VENUE</div>
-            <div style={{ marginTop: 5, fontSize: 15, fontWeight: 800 }}>{selectedSiteLabel}</div>
-            <div style={{ marginTop: 5, fontSize: 12, opacity: 0.72 }}>
-              {user?.name || "Unknown"} · {user?.role || "Staff"}
-            </div>
-          </div>
-
-          <div style={{ display: "grid", gap: 8, marginTop: 18 }}>
-            <button
-              onClick={resetSite}
-              style={{
-                border: "none",
-                borderRadius: 12,
-                padding: "11px 12px",
-                background: "#fff",
-                color: "#064e3b",
-                fontWeight: 800,
-                cursor: "pointer",
-              }}
-            >
-              Change venue
-            </button>
-
-            <button
-              onClick={onLogout}
-              style={{
-                border: "1px solid rgba(255,255,255,0.18)",
-                borderRadius: 12,
-                padding: "11px 12px",
-                background: "rgba(220,38,38,0.92)",
-                color: "#fff",
-                fontWeight: 800,
-                cursor: "pointer",
-              }}
-            >
-              Logout
-            </button>
-          </div>
-
-          <div style={{ marginTop: 28, display: "flex", alignItems: "center", gap: 10, fontSize: 13, fontWeight: 700, opacity: 0.9 }}>
-            <FaShieldAlt color="#4ade80" /> Food Safety. Made Simple.
-          </div>
-        </aside>
-
-        <main className="safestack-main">
-          {activeSection === "checklists" ? (
-<ChecklistSection
-
-  goBack={() => setActiveSection(null)}
-
-  site={selectedSite}
-
-  user={user}
-
-  preOpeningMode={openingLocked}
-
-  onOpenGoodsIn={({ supplier, deliveryDate }) => {
-
-    setGoodsInContext({
-
-      fromOpening: true,
-
-      returnTo: "checklists",
-
-      supplier: supplier || "",
-
-      deliveryDate: deliveryDate || "",
-
-    });
-
-    setActiveSection("goodsIn");
-
-  }}
-
-  onOpeningComplete={() => {
-
-    setOpeningComplete(true);
-
-    setGoodsInContext(null);
-
-    setActiveSection(null);
-
-  }}
-
-/>
-          ) : activeSection === "equipment" ? (
-            <EquipmentManager goBack={() => setActiveSection(null)} tempChecks={tempChecks} setTempChecks={setTempChecks} site={selectedSite} user={user} />
-          ) : activeSection === "temp" ? (
-            <TempSection goBack={() => setActiveSection(null)} tempChecks={tempChecks.filter((e) => selectedSiteKeys.includes(e.site) && (e.type === "Fridge" || e.type === "Freezer"))} setTempChecks={setTempChecks} site={selectedSite} user={user} />
-          ) : activeSection === "fridgeLog" ? (
-            <FridgeLogSection goBack={() => setActiveSection(null)} site={selectedSite} user={user} equipment={equipment} />
-          ) : activeSection === "wasteLog" ? (
-            <WasteLogSection goBack={() => setActiveSection(null)} site={selectedSite} user={user} />
-          ) : activeSection === "howto" ? (
-            <HowToSection site={selectedSite} user={user} goBack={() => setActiveSection(null)} />
-          ) : activeSection === "cleaning" ? (
-            <CleaningSection goBack={() => setActiveSection(null)} site={selectedSite} user={user} cleaningRecords={cleaningRecords} setCleaningRecords={setCleaningRecords} />
-          ) : activeSection === "cooking" ? (
-            <CookingSection goBack={() => setActiveSection(null)} cookingEquipment={tempChecks.filter((e) => selectedSiteKeys.includes(e.site) && e.type === "Cooking")} setTempChecks={setTempChecks} site={selectedSite} user={user} />
-) : activeSection === "goodsIn" ? (
-
-  <GoodsInSection
-
-    goBack={() => {
-
-      const returnTo = goodsInContext?.returnTo;
-
-      setGoodsInContext(null);
-
-      setActiveSection(returnTo === "checklists" ? "checklists" : null);
-
-    }}
-
-    site={selectedSite}
-
-    user={user}
-
-    initialDeliveryDate={goodsInContext?.deliveryDate || ""}
-
-    initialSupplier={goodsInContext?.supplier || ""}
-
-    openingMode={goodsInContext?.fromOpening === true}
-
-    onDeliverySaved={() => {
-
-      setGoodsInContext(null);
-
-      setActiveSection("checklists");
-
-    }}
-
-  />
-
-) : activeSection === "production" ? (
-  <ProductionSection goBack={() => setActiveSection(null)} site={selectedSite} user={user} isManager={isManager} />
-) : activeSection === "preOrders" ? (
-
-  <PreOrdersSection goBack={() => setActiveSection(null)} site={selectedSite} user={user} />
-
-) : activeSection === "stock" ? (
-
-  <StockSection goBack={() => setActiveSection(null)} site={selectedSite} user={user} />
-
-) : activeSection === "reports" ? (
-            <Reports goBack={() => setActiveSection(null)} site={selectedSite} user={user} />
-          ) : activeSection === "ccp" ? (
-            <CCPSection goBack={() => setActiveSection(null)} site={selectedSite} user={user} />
-          ) : activeSection === "haccpDashboard" ? (
-            <HaccpDashboard goBack={() => setActiveSection(null)} site={selectedSite} />
-          ) : activeSection === "dishes" ? (
-            <DishesSection goBack={() => setActiveSection(null)} site={selectedSite} user={user} />
-          ) : activeSection === "training" ? (
-            <StaffTrainingSection goBack={() => setActiveSection(null)} site={selectedSite} user={user} />
-          ) : activeSection === "myRota" ? (
-            <MyRota goBack={() => setActiveSection(null)} user={user} />
-) : activeSection === "staff" ? (
-
-  <StaffManager goBack={() => setActiveSection(null)} user={user} />
-
-) : activeSection === "admin" ? (
-
-  <AdminSection goBack={() => setActiveSection(null)} site={selectedSite} user={user} />
-
-) : (
-            <>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap", marginBottom: 22 }}>
-                <div>
-                  <h1 style={{ margin: 0, fontSize: isMobile ? 30 : 34, color: "#0f172a", fontWeight: 800, letterSpacing: -0.7 }}>
-                    Dashboard
-                  </h1>
-                  <div style={{ marginTop: 5, color: "#334155", fontSize: 15 }}>{selectedSiteLabel}</div>
-                </div>
-
-                <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                  <button
-                    onClick={() => setEditDashboard((prev) => !prev)}
-                    style={{
-                      border: "1px solid #e5e7eb",
-                      background: editDashboard ? "#15803d" : "#fff",
-                      color: editDashboard ? "#fff" : "#0f172a",
-                      borderRadius: 999,
-                      padding: "9px 14px",
-                      fontWeight: 800,
-                      cursor: "pointer",
-                    }}
+                  {dashboardError && (
+                    <p className="ss-message ss-message-error" role="alert">
+                      {dashboardError}
+                    </p>
+                  )}
+                  <DndContext
+                    sensors={sensors}
+                    collisionDetection={closestCenter}
+                    onDragEnd={handleDashboardDragEnd}
                   >
-                    {editDashboard ? "Done editing" : "Edit dashboard"}
-                  </button>
-
-                  <FaBell color="#0f172a" />
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, background: "#fff", border: "1px solid #e5e7eb", borderRadius: 999, padding: "8px 12px" }}>
-                    <div style={{ width: 34, height: 34, borderRadius: "50%", background: "#15803d", color: "#fff", display: "grid", placeItems: "center", fontWeight: 800 }}>
-                      {(user?.name || "U").slice(0, 1).toUpperCase()}
-                    </div>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: "#0f172a" }}>{user?.name || "User"}</div>
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1.2fr 1fr", gap: 18, marginBottom: 18 }}>
-                <div className="safestack-card" style={{ padding: 24 }}>
-                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "170px 1fr", gap: 20, alignItems: "center" }}>
-                    <div style={{ display: "flex", justifyContent: "center" }}>
-                      <Donut percent={percent} label={`${label}`} size={136} stroke={12} />
-                    </div>
-
-                    <div>
-                      <div style={{ fontSize: 20, fontWeight: 800, color: "#0f172a", marginBottom: 14 }}>
-                        Checklist Progress
+                    <SortableContext
+                      items={dashboardSections.map((section) => section.key)}
+                      strategy={rectSortingStrategy}
+                    >
+                      <div className="ss-tools-grid">
+                        {dashboardSections
+                          .filter(
+                            (section) =>
+                              editDashboard ||
+                              (enabledDashboardKeys.includes(section.key) &&
+                                (section.type !== "customReport" ||
+                                  section.report?.previewData?.length > 0)),
+                          )
+                          .map((section) => (
+                            <SortableDashboardTile
+                              key={section.key}
+                              sec={section}
+                              openSection={openDashboardWidget}
+                              editMode={editDashboard}
+                              enabled={enabledDashboardKeys.includes(
+                                section.key,
+                              )}
+                              toggleWidget={toggleWidget}
+                            />
+                          ))}
                       </div>
-
-                      <div style={{ fontSize: 13, color: "#475569", marginBottom: 14 }}>
-                        {overviewMode === "ALL" ? "All scheduled checks" : `${overviewMode.charAt(0)}${overviewMode.slice(1).toLowerCase()} checks`} · {totalDone}/{totalDue || 0} completed
-                      </div>
-
-                      <div style={{ height: 1, background: "#e5e7eb", margin: "12px 0 16px" }} />
-
-                      <div style={{ fontSize: 18, fontWeight: 800, color: "#0f172a", marginBottom: 12 }}>Checklist Overview</div>
-
-                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
-                        {["ALL", "DAILY", "WEEKLY", "MONTHLY"].map((mode) => (
-                          <button
-                            key={mode}
-                            onClick={() => setOverviewMode(mode)}
-                            style={{
-                              padding: "9px 14px",
-                              borderRadius: 12,
-                              border: "1px solid #e5e7eb",
-                              background: overviewMode === mode ? "#15985f" : "#fff",
-                              color: overviewMode === mode ? "#fff" : "#0f172a",
-                              fontWeight: 700,
-                              cursor: "pointer",
-                            }}
-                          >
-                            {mode === "ALL" ? "All" : mode.charAt(0) + mode.slice(1).toLowerCase()}
-                          </button>
-                        ))}
-                      </div>
-
-                      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                        <span style={chip("#ecfeff", "#075985")}>Daily: <strong>{buckets.daily.done}/{buckets.daily.total}</strong></span>
-                        <span style={chip("#f5f3ff", "#5b21b6")}>Weekly: <strong>{buckets.weekly.done}/{buckets.weekly.total}</strong></span>
-                        <span style={chip("#fef3c7", "#92400e")}>Monthly: <strong>{buckets.monthly.done}/{buckets.monthly.total}</strong></span>
-                      </div>
-
-                      <div style={{ fontSize: 12, color: "#64748b", marginTop: 14 }}>
-                        Scheduled progress: {Math.round(percent)}% ({totalDone}/{totalDue || 0}) · {label}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div style={{ display: "grid", gap: 18 }}>
-                  <div className="safestack-card" style={{ padding: 22, display: "flex", alignItems: "center", gap: 18 }}>
-                    <div style={{ width: 58, height: 58, borderRadius: 18, background: "linear-gradient(135deg,#22c55e,#15803d)", color: "#fff", display: "grid", placeItems: "center", fontSize: 28 }}>
-                      <FaShieldAlt />
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: 18, fontWeight: 800, color: "#0f172a" }}>All good today</div>
-                      <div style={{ marginTop: 4, fontSize: 13, color: "#64748b" }}>You’re on track with food safety</div>
-                      <div style={{ marginTop: 12, height: 7, borderRadius: 999, background: "#dcfce7", overflow: "hidden" }}>
-                        <div style={{ width: `${todayCompliance.pct}%`, height: "100%", background: "#15985f" }} />
-                      </div>
-                    </div>
-                    <div style={{ color: "#15803d", fontWeight: 800 }}>{todayCompliance.pct}%</div>
-                  </div>
-
-                  <div className="safestack-card" style={{ padding: 22 }}>
-                    <div style={{ fontSize: 18, fontWeight: 800, color: "#0f172a", marginBottom: 14 }}>Alerts</div>
-
-                    {failedTempAlerts.length === 0 && stockAlerts.length === 0 && buckets.daily.total - buckets.daily.done <= 0 && todayCompliance.c.total - todayCompliance.c.pass <= 0 ? (
-                      <div style={{ color: "#64748b", fontSize: 14 }}>No active alerts.</div>
-                    ) : (
-                      <div style={{ display: "grid", gap: 12 }}>
-                        {failedTempAlerts.slice(0, 3).map((alert) => (
-                          <div
-                            key={alert.id}
-                            style={{
-                              border: "1px solid #fee2e2",
-                              background: "#fff7f7",
-                              borderRadius: 14,
-                              padding: 12,
-                            }}
-                          >
-                            <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-                              <FaExclamationTriangle color="#dc2626" style={{ marginTop: 2 }} />
-                              <div style={{ flex: 1 }}>
-                                <div style={{ fontWeight: 900, color: "#0f172a" }}>{alert.equipmentName}</div>
-                                <div style={{ fontSize: 13, color: "#dc2626", marginTop: 2 }}>
-                                  {alert.equipmentType} recorded at {alert.temp}°C
-                                </div>
-                                <div style={{ fontSize: 12, color: "#64748b", marginTop: 5 }}>
-                                  {alert.corrective}
-                                </div>
-                              </div>
-                            </div>
-
-                            <button
-                              onClick={() => setActiveSection("temp")}
-                              style={{
-                                marginTop: 10,
-                                width: "100%",
-                                border: "none",
-                                borderRadius: 10,
-                                padding: "9px 10px",
-                                background: "#dc2626",
-                                color: "#fff",
-                                fontWeight: 800,
-                                cursor: "pointer",
-                              }}
-                            >
-                              Open temp checks
-                            </button>
-                          </div>
-                        ))}
-
-                        {stockAlerts.slice(0, 3).map((batch) => {
-                          const draftDate = stockUseByDrafts[batch.id] || batch.useByDate || "";
-                          const actionQty = stockActionDrafts[batch.id] || "";
-                          const remainingQty = Number(batch.quantityRemaining ?? batch.quantity ?? 0);
-
-                          return (
-                            <div
-                              key={batch.id}
-                              style={{
-                                border: "1px solid #fde68a",
-                                background: "#fffbeb",
-                                borderRadius: 14,
-                                padding: 12,
-                              }}
-                            >
-                              <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-                                <FaExclamationTriangle color="#f59e0b" style={{ marginTop: 2 }} />
-
-                                <div style={{ flex: 1 }}>
-                                  <div style={{ fontWeight: 900, color: "#0f172a" }}>
-                                    {batch.stockItemName || batch.itemName || batch.name || "Stock item"}
-                                  </div>
-
-                                  <div style={{ fontSize: 13, color: "#92400e", marginTop: 2 }}>
-                                    {stockAlertLabel(batch)}
-                                  </div>
-
-                                  <div style={{ fontSize: 12, color: "#64748b", marginTop: 5 }}>
-                                    Remaining: {remainingQty} {batch.measurement || ""} · Received: {batch.dateReceived || "—"}
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr auto", gap: 8, marginTop: 10 }}>
-                                <input
-                                  type="date"
-                                  value={draftDate}
-                                  onChange={(e) =>
-                                    setStockUseByDrafts((prev) => ({ ...prev, [batch.id]: e.target.value }))
-                                  }
-                                  style={{
-                                    border: "1px solid #f59e0b",
-                                    borderRadius: 10,
-                                    padding: "9px 10px",
-                                    fontSize: 14,
-                                    background: "#fff",
-                                  }}
-                                />
-
-                                <button
-                                  onClick={() => updateStockBatchUseBy(batch.id, draftDate)}
-                                  style={{
-                                    border: "none",
-                                    borderRadius: 10,
-                                    padding: "9px 12px",
-                                    background: "#f59e0b",
-                                    color: "#fff",
-                                    fontWeight: 800,
-                                    cursor: "pointer",
-                                  }}
-                                >
-                                  Save date
-                                </button>
-                              </div>
-
-                              <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  max={remainingQty}
-                                  step={batch.measurement === "kg" ? "0.1" : "1"}
-                                  value={actionQty}
-                                  onChange={(e) =>
-                                    setStockActionDrafts((prev) => ({ ...prev, [batch.id]: e.target.value }))
-                                  }
-                                  placeholder={`Qty to use/waste, max ${remainingQty}`}
-                                  style={{
-                                    border: "1px solid #e5e7eb",
-                                    borderRadius: 10,
-                                    padding: "9px 10px",
-                                    fontSize: 14,
-                                    background: "#fff",
-                                  }}
-                                />
-
-                                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                                  <button
-                                    onClick={() => setActiveSection("stock")}
-                                    style={{
-                                      border: "1px solid #e5e7eb",
-                                      borderRadius: 10,
-                                      padding: "9px 12px",
-                                      background: "#fff",
-                                      color: "#0f172a",
-                                      fontWeight: 800,
-                                      cursor: "pointer",
-                                    }}
-                                  >
-                                    Manage stock
-                                  </button>
-
-                                  <button
-                                    onClick={() => quickAdjustStockBatch(batch, "usage", actionQty)}
-                                    style={{
-                                      border: "none",
-                                      borderRadius: 10,
-                                      padding: "9px 12px",
-                                      background: "#f97316",
-                                      color: "#fff",
-                                      fontWeight: 800,
-                                      cursor: "pointer",
-                                    }}
-                                  >
-                                    Use qty
-                                  </button>
-
-                                  <button
-                                    onClick={() => quickAdjustStockBatch(batch, "waste", actionQty)}
-                                    style={{
-                                      border: "none",
-                                      borderRadius: 10,
-                                      padding: "9px 12px",
-                                      background: "#dc2626",
-                                      color: "#fff",
-                                      fontWeight: 800,
-                                      cursor: "pointer",
-                                    }}
-                                  >
-                                    Waste qty
-                                  </button>
-{batch.useByDate &&
-
-  batch.needsUseByReview !== true &&
-
-  daysUntil(batch.useByDate) >= 0 && (
-
-  <button
-
-    onClick={() => acknowledgeStockRisk(batch)}
-
-    style={{
-
-      border: "none",
-
-      borderRadius: 10,
-
-      padding: "9px 12px",
-
-      background: "#64748b",
-
-      color: "#fff",
-
-      fontWeight: 800,
-
-      cursor: "pointer",
-
-    }}
-
-  >
-
-    Acknowledge risk
-
-  </button>
-
-)}
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-
-                        {buckets.daily.total - buckets.daily.done > 0 && (
-                          <button
-                            onClick={() => setActiveSection("checklists")}
-                            style={{
-                              border: "1px solid #e5e7eb",
-                              background: "#fff",
-                              borderRadius: 14,
-                              padding: 12,
-                              display: "flex",
-                              justifyContent: "space-between",
-                              alignItems: "center",
-                              cursor: "pointer",
-                              textAlign: "left",
-                            }}
-                          >
-                            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                              <FaClipboardCheck color="#15985f" />
-                              <div>
-                                <div style={{ fontWeight: 900, color: "#0f172a" }}>Overdue daily checks</div>
-                                <div style={{ fontSize: 12, color: "#dc2626" }}>{buckets.daily.total - buckets.daily.done} needs attention</div>
-                              </div>
-                            </div>
-                            <FaChevronRight color="#94a3b8" />
-                          </button>
-                        )}
-
-                        {todayCompliance.c.total - todayCompliance.c.pass > 0 && (
-                          <button
-                            onClick={() => setActiveSection("cleaning")}
-                            style={{
-                              border: "1px solid #e5e7eb",
-                              background: "#fff",
-                              borderRadius: 14,
-                              padding: 12,
-                              display: "flex",
-                              justifyContent: "space-between",
-                              alignItems: "center",
-                              cursor: "pointer",
-                              textAlign: "left",
-                            }}
-                          >
-                            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                              <FaBroom color="#f59e0b" />
-                              <div>
-                                <div style={{ fontWeight: 900, color: "#0f172a" }}>Cleaning incomplete</div>
-                                <div style={{ fontSize: 12, color: "#dc2626" }}>{todayCompliance.c.total - todayCompliance.c.pass} needs attention</div>
-                              </div>
-                            </div>
-                            <FaChevronRight color="#94a3b8" />
-                          </button>
-                        )}
-
-                        {(failedTempAlerts.length > 3 || stockAlerts.length > 3) && (
-                          <div style={{ fontSize: 12, color: "#64748b", textAlign: "center" }}>
-                            Showing the first urgent items. Manage stock to review everything.
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {editDashboard && (
-                <div
-                  className="safestack-card"
-                  style={{
-                    padding: 16,
-                    marginBottom: 16,
-                    background: "#fff",
-                  }}
-                >
-                  <div style={{ fontWeight: 800, color: "#0f172a", marginBottom: 6 }}>Edit dashboard</div>
-                  <div style={{ fontSize: 13, color: "#64748b" }}>
-                    Drag cards using the grip icon. Use the ON/OFF button to hide or show dashboard widgets.
-                  </div>
-                </div>
+                    </SortableContext>
+                  </DndContext>
+                </Dashboard>
               )}
-
-<DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDashboardDragEnd}>
-  <SortableContext items={dashboardSections.map((s) => s.key)} strategy={rectSortingStrategy}>
-<div
-
-  style={{
-
-    display: "grid",
-
-    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-
-    gridAutoRows: "118px",
-
-    gap: 14,
-
-    alignItems: "start",
-
-  }}
-
->
-      {dashboardSections
-        .filter((sec) => {
-          if (sec.type !== "customReport") return editDashboard || enabledDashboardKeys.includes(sec.key);
-
-          const hasData = Array.isArray(sec.report?.previewData) && sec.report.previewData.length > 0;
-
-          if (editDashboard) return true;
-
-          return enabledDashboardKeys.includes(sec.key) && hasData;
-        })
-        .map((sec) => (
-          <SortableDashboardTile
-            key={sec.key}
-            sec={sec}
-            openSection={openDashboardWidget}
-            editMode={editDashboard}
-            enabled={enabledDashboardKeys.includes(sec.key)}
-            toggleWidget={toggleWidget}
-          />
-        ))}
-    </div>
-  </SortableContext>
-</DndContext>
-              <div style={{ display: "flex", justifyContent: "center", marginTop: 24 }}>
-                <button
-                  onClick={resetSite}
-                  style={{
-                    padding: "12px 28px",
-                    borderRadius: 12,
-                    border: "1px solid #e5e7eb",
-                    background: "#fff",
-                    color: "#0f172a",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                >
-                  Back
-                </button>
-              </div>
-            </>
-          )}
-        </main>
-      </div>
-    </div>
+            </div>
+          </Suspense>
+        </ModuleBoundary>
+      )}
+    </AppShell>
   );
 };
-
 export default SitePage;

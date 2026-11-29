@@ -1257,7 +1257,7 @@ const ChecklistSection = ({
       if (draftMap[cl.id]) {
         try {
           await deleteDoc(doc(db, "checklistDrafts", draftMap[cl.id].id));
-        } catch {}
+        } catch { /* Checklist deletion can continue if its draft is already absent. */ }
         const updatedDrafts = drafts.filter((d) => d.checklistId !== cl.id);
         setDrafts(updatedDrafts);
         const m = {};
@@ -1640,8 +1640,8 @@ const ChecklistSection = ({
   }) => {
     const palette = {
       neutral: { bg: "#fff", hover: "#f8fafc", color: "#0f172a", border: "#e5e7eb" },
-      primary: { bg: "#15803d", hover: "#166534", color: "#fff", border: "#15803d" },
-      success: { bg: "#15803d", hover: "#166534", color: "#fff", border: "#15803d" },
+      primary: { bg: "#1b604e", hover: "#166534", color: "#fff", border: "#1b604e" },
+      success: { bg: "#1b604e", hover: "#166534", color: "#fff", border: "#1b604e" },
       warn: { bg: "#f59e0b", hover: "#d97706", color: "#fff", border: "#f59e0b" },
       danger: { bg: "#dc2626", hover: "#b91c1c", color: "#fff", border: "#dc2626" },
       subtle: { bg: "#f8fafc", hover: "#f1f5f9", color: "#0f172a", border: "#e5e7eb" },
@@ -1724,7 +1724,7 @@ const ChecklistSection = ({
       <Button
         kind={active === "Yes" ? "success" : "subtle"}
         onClick={() => onPick("Yes")}
-        style={{ border: active === "Yes" ? "1px solid #15803d" : "1px solid #e5e7eb" }}
+        style={{ border: active === "Yes" ? "1px solid #1b604e" : "1px solid #e5e7eb" }}
       >
         Yes
       </Button>

@@ -150,7 +150,7 @@ const primaryButton = {
   padding: "10px 13px",
   border: 0,
   borderRadius: 10,
-  background: "#2563eb",
+  background: "#1b6858",
   color: "#fff",
   fontWeight: 800,
   cursor: "pointer",
@@ -489,7 +489,7 @@ function HolidayRequestsSection({
                 <div style={{ marginTop: 18 }}>
                   <div
                     style={{
-                      color: isOverAllowance ? "#b91c1c" : "#1d4ed8",
+                      color: isOverAllowance ? "#b91c1c" : "#175547",
                       fontSize: 30,
                       lineHeight: 1,
                       fontWeight: 950,
@@ -517,7 +517,7 @@ function HolidayRequestsSection({
                       width: `${summary.usedPercentage}%`,
                       height: "100%",
                       borderRadius: 999,
-                      background: isOverAllowance ? "#dc2626" : "#2563eb",
+                      background: isOverAllowance ? "#dc2626" : "#1b6858",
                     }}
                   />
                 </div>
@@ -749,7 +749,7 @@ function HolidayRequestsSection({
                     {projectedRemaining !== null ? (
                       <div
                         style={{
-                          color: projectedRemaining < 0 ? "#b91c1c" : "#1d4ed8",
+                          color: projectedRemaining < 0 ? "#b91c1c" : "#175547",
                           fontSize: 11,
                           fontWeight: 800,
                           marginTop: 5,
@@ -1815,7 +1815,7 @@ const deleteHolidayRequest = async (requestId) => {
     padding: "8px 10px",
     borderRadius: 10,
     border: "1px solid #e5e7eb",
-    background: active ? "#2563eb" : "#fff",
+    background: active ? "#1b6858" : "#fff",
     color: active ? "#fff" : "#111",
     fontWeight: 800,
     cursor: "pointer",
@@ -1978,7 +1978,7 @@ const deleteAbsenceRecord = async (type, id) => {
               <span style={chip("#eef2ff", "#3730a3")}>Shows on login</span>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 160px 220px", gap: 12, marginTop: 14 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 12, marginTop: 14 }}>
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name e.g. Sam" style={inputStyle} />
               <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email (optional)" style={inputStyle} />
               <input
@@ -2008,7 +2008,7 @@ const deleteAbsenceRecord = async (type, id) => {
                   padding: "12px 14px",
                   borderRadius: 12,
                   border: "none",
-                  background: canAdd ? "#2563eb" : "#93c5fd",
+                  background: canAdd ? "#1b6858" : "#a7c3b5",
                   color: "#fff",
                   fontWeight: 900,
                   cursor: canAdd ? "pointer" : "not-allowed",
@@ -2112,7 +2112,7 @@ const deleteAbsenceRecord = async (type, id) => {
                           background: "#fff",
                           cursor: busy ? "not-allowed" : "pointer",
                           fontWeight: 900,
-                          color: s.active !== false ? "#b91c1c" : "#16a34a",
+                          color: s.active !== false ? "#b91c1c" : "#1d6d58",
                           whiteSpace: "nowrap",
                         }}
                       >
@@ -2138,7 +2138,7 @@ const deleteAbsenceRecord = async (type, id) => {
                   </button>
                 </div>
 
-                <div style={{ marginTop: 14, display: "grid", gridTemplateColumns: "1fr 1fr 160px 220px", gap: 12 }}>
+                <div style={{ marginTop: 14, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 12 }}>
                   <input value={editStaffName} onChange={(e) => setEditStaffName(e.target.value)} placeholder="Name" style={inputStyle} />
                   <input value={editStaffEmail} onChange={(e) => setEditStaffEmail(e.target.value)} placeholder="Email" style={inputStyle} />
                   <input
@@ -2325,7 +2325,7 @@ const deleteAbsenceRecord = async (type, id) => {
                     disabled={!canSaveEditStaff}
                     style={{
                       ...toggleBtn(false),
-                      background: canSaveEditStaff ? "#2563eb" : "#93c5fd",
+                      background: canSaveEditStaff ? "#1b6858" : "#a7c3b5",
                       border: "none",
                       color: "#fff",
                       cursor: canSaveEditStaff ? "pointer" : "not-allowed",
@@ -2534,8 +2534,8 @@ const deleteAbsenceRecord = async (type, id) => {
                                         gap: 8,
                                         padding: "10px 12px",
                                         borderRadius: 12,
-                                        border: "1px solid #16a34a",
-                                        background: "#16a34a",
+                                        border: "1px solid #1d6d58",
+                                        background: "#1d6d58",
                                         cursor: busy ? "not-allowed" : "pointer",
                                         fontWeight: 900,
                                         color: "#fff",
@@ -2748,8 +2748,8 @@ const unavailableLabel = approvedHoliday ? "Holiday" : absenceLabel;
                                               style={{
                                                 padding: "6px 8px",
                                                 borderRadius: 10,
-                                                border: "1px solid #16a34a",
-                                                background: "#16a34a",
+                                                border: "1px solid #1d6d58",
+                                                background: "#1d6d58",
                                                 cursor: "pointer",
                                                 fontWeight: 900,
                                                 fontSize: 12,
@@ -2800,7 +2800,7 @@ const unavailableLabel = approvedHoliday ? "Holiday" : absenceLabel;
 >
   <h3 style={{ margin: "0 0 12px 0", color: "#111827" }}>Sick / Authorised Absence</h3>
 
-  <div style={{ display: "grid", gridTemplateColumns: "1fr 160px 160px", gap: 10 }}>
+  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 10 }}>
     <select value={absenceStaffId} onChange={(e) => setAbsenceStaffId(e.target.value)} style={inputStyle}>
       <option value="">Choose staff</option>
       {activeStaff.map((s) => (
@@ -2861,7 +2861,7 @@ const unavailableLabel = approvedHoliday ? "Holiday" : absenceLabel;
                   </button>
                 </div>
 
-                <div style={{ marginTop: 14, display: "grid", gridTemplateColumns: "1fr 180px", gap: 12 }}>
+                <div style={{ marginTop: 14, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 12 }}>
                   <select
                     value={shiftStaffId}
                     onChange={(e) => {
@@ -2889,7 +2889,7 @@ const unavailableLabel = approvedHoliday ? "Holiday" : absenceLabel;
                   </select>
                 </div>
 
-                <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: "220px 1fr 1fr", gap: 12 }}>
+                <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 12 }}>
                   <input type="date" value={shiftDate} onChange={(e) => setShiftDate(e.target.value)} style={inputStyle} />
                   <input type="time" value={shiftStart} onChange={(e) => setShiftStart(e.target.value)} style={inputStyle} />
                   <input type="time" value={shiftEnd} onChange={(e) => setShiftEnd(e.target.value)} style={inputStyle} />
@@ -2917,7 +2917,7 @@ const unavailableLabel = approvedHoliday ? "Holiday" : absenceLabel;
                     disabled={!canSaveShift}
                     style={{
                       ...toggleBtn(false),
-                      background: canSaveShift ? "#2563eb" : "#93c5fd",
+                      background: canSaveShift ? "#1b6858" : "#a7c3b5",
                       border: "none",
                       color: "#fff",
                       cursor: canSaveShift ? "pointer" : "not-allowed",
@@ -2951,7 +2951,7 @@ const unavailableLabel = approvedHoliday ? "Holiday" : absenceLabel;
                   </button>
                 </div>
 
-                <div style={{ marginTop: 14, display: "grid", gridTemplateColumns: "1fr 180px", gap: 12 }}>
+                <div style={{ marginTop: 14, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 12 }}>
                   <select
                     value={shiftStaffId}
                     onChange={(e) => {
@@ -2979,7 +2979,7 @@ const unavailableLabel = approvedHoliday ? "Holiday" : absenceLabel;
                   </select>
                 </div>
 
-                <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: "220px 1fr 1fr", gap: 12 }}>
+                <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 12 }}>
                   <input type="date" value={shiftDate} onChange={(e) => setShiftDate(e.target.value)} style={inputStyle} />
                   <input type="time" value={shiftStart} onChange={(e) => setShiftStart(e.target.value)} style={inputStyle} />
                   <input type="time" value={shiftEnd} onChange={(e) => setShiftEnd(e.target.value)} style={inputStyle} />
@@ -3007,7 +3007,7 @@ const unavailableLabel = approvedHoliday ? "Holiday" : absenceLabel;
                     disabled={!canSaveEdit}
                     style={{
                       ...toggleBtn(false),
-                      background: canSaveEdit ? "#2563eb" : "#93c5fd",
+                      background: canSaveEdit ? "#1b6858" : "#a7c3b5",
                       border: "none",
                       color: "#fff",
                       cursor: canSaveEdit ? "pointer" : "not-allowed",

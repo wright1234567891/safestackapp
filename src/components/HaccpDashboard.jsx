@@ -455,7 +455,7 @@ const HaccpDashboard = ({ site, goBack, user }) => {
 
   return (
     <div style={styles.wrap}>
-      <h2 style={styles.title}>HACCP dashboard - <span style={{ color: "#2563eb" }}>{site}</span></h2>
+      <h2 style={styles.title}>HACCP dashboard - <span style={{ color: "#1b6858" }}>{site}</span></h2>
 
       <div style={styles.card}>
         <div style={styles.header}><FaClipboardCheck color="#0ea5e9" /> Compliance overview</div>
@@ -478,7 +478,7 @@ const HaccpDashboard = ({ site, goBack, user }) => {
       {error ? <div style={{ ...styles.card, background: "#fef2f2", color: "#991b1b" }}><FaExclamationTriangle /> {error}</div> : null}
 
       <div style={styles.card}>
-        <div style={styles.header}><FaSave color="#16a34a" /> Record evidence / diary entry</div>
+        <div style={styles.header}><FaSave color="#1d6d58" /> Record evidence / diary entry</div>
         <div style={styles.row}>
           <Field label="Record type">
             <select style={styles.input} value={entry.recordType} onChange={(event) => setEntry({ ...entry, recordType: event.target.value })}>
@@ -568,7 +568,7 @@ const HaccpDashboard = ({ site, goBack, user }) => {
           </Field>
         </div>
         <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
-          <button style={button("#16a34a", "#fff")} onClick={saveEvidence} disabled={saving || !site}><FaSave /> Save evidence</button>
+          <button style={button("#1d6d58", "#fff")} onClick={saveEvidence} disabled={saving || !site}><FaSave /> Save evidence</button>
         </div>
       </div>
 
@@ -578,11 +578,11 @@ const HaccpDashboard = ({ site, goBack, user }) => {
             ["METHODS", "Safe methods", FaBookOpen],
             ["DISHES", "By dish", FaUtensils],
             ["EVIDENCE", "Evidence log", FaHistory],
-          ].map(([value, label, Icon]) => (
-            <button key={value} style={button(viewMode === value ? "#2563eb" : "#fff", viewMode === value ? "#fff" : "#111827")} onClick={() => setViewMode(value)}>
-              <Icon /> {label}
+          ].map((item) => { const [value, label, MethodIcon] = item; return (
+            <button key={value} style={button(viewMode === value ? "#1b6858" : "#fff", viewMode === value ? "#fff" : "#111827")} onClick={() => setViewMode(value)}>
+              <MethodIcon /> {label}
             </button>
-          ))}
+          ); })}
         </div>
         <div style={{ ...styles.row, flex: "1 1 420px", justifyContent: "flex-end" }}>
           <label style={{ flex: "1 1 280px", position: "relative" }}>
@@ -604,7 +604,7 @@ const HaccpDashboard = ({ site, goBack, user }) => {
 
       {viewMode === "METHODS" ? (
         <div style={styles.card}>
-          <div style={styles.header}><FaThermometerHalf color="#16a34a" /> Safe methods, checks and current status</div>
+          <div style={styles.header}><FaThermometerHalf color="#1d6d58" /> Safe methods, checks and current status</div>
           <div style={{ overflowX: "auto", border: "1px solid #e5e7eb", borderRadius: 12 }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
               <thead><tr style={{ background: "#f8fafc" }}>

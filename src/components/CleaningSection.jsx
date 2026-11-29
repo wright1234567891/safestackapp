@@ -95,10 +95,10 @@ const CleaningSection = ({ goBack, site, user, cleaningRecords = [], setCleaning
     fontWeight: 600,
     transition: "all .2s",
   });
-  const primaryBtn = button("#22c55e", "#fff");
+  const primaryBtn = button("#267a66", "#fff");
   const grayBtn = button();
   const redBtn = button("#ef4444", "#fff");
-  const blueBtn = button("#2563eb", "#fff");
+  const blueBtn = button("#1b6858", "#fff");
 
   const chip = (bg = "#eef2ff", fg = "#4338ca") => ({
     padding: "6px 10px",
@@ -197,11 +197,10 @@ const CleaningSection = ({ goBack, site, user, cleaningRecords = [], setCleaning
     return out;
   }, [cleaningRecords, search, dateFrom, dateTo]);
 
-  const today = new Date();
-  const last7 = new Date();
-  last7.setDate(today.getDate() - 6);
-
   const stats = useMemo(() => {
+    const today = new Date();
+    const last7 = new Date();
+    last7.setDate(today.getDate() - 6);
     const total = cleaningRecords.length;
     const todayCount = cleaningRecords.filter((r) => {
       const d = fmt(r.createdAt);
@@ -257,7 +256,7 @@ const CleaningSection = ({ goBack, site, user, cleaningRecords = [], setCleaning
   return (
     <div style={wrap}>
       <h2 style={title}>
-        Cleaning — <span style={{ color: "#2563eb" }}>{site}</span>
+        Cleaning — <span style={{ color: "#1b6858" }}>{site}</span>
       </h2>
 
       {/* Quick stats */}
@@ -324,8 +323,8 @@ const CleaningSection = ({ goBack, site, user, cleaningRecords = [], setCleaning
             <option>Ad hoc</option>
           </select>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={chip("#eff6ff", "#1d4ed8")}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, maxWidth: "100%" }}>
+            <span style={chip("#eff6ff", "#175547")}>
               <FaHome />
               Area
             </span>
@@ -334,7 +333,7 @@ const CleaningSection = ({ goBack, site, user, cleaningRecords = [], setCleaning
               value={area}
               onChange={(e) => setArea(e.target.value)}
               placeholder="e.g. Grill Station A"
-              style={{ ...input, minWidth: 220 }}
+              style={{ ...input, flex: 1, minWidth: 0 }}
             />
           </div>
 
@@ -357,8 +356,8 @@ const CleaningSection = ({ goBack, site, user, cleaningRecords = [], setCleaning
           <button
             onClick={addRecord}
             style={primaryBtn}
-            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#16a34a")}
-            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "#22c55e")}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#1d6d58")}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "#267a66")}
           >
             <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
               <FaPlus />
@@ -371,7 +370,7 @@ const CleaningSection = ({ goBack, site, user, cleaningRecords = [], setCleaning
       {/* Filters */}
       <div style={card}>
         <div style={sectionHeader}>
-          <FaSearch color="#2563eb" />
+          <FaSearch color="#1b6858" />
           Filter records
         </div>
         <div style={row}>
@@ -399,8 +398,8 @@ const CleaningSection = ({ goBack, site, user, cleaningRecords = [], setCleaning
           <button
             onClick={exportCSV}
             style={blueBtn}
-            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#1d4ed8")}
-            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "#2563eb")}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#175547")}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "#1b6858")}
             title="Export filtered as CSV"
           >
             <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
@@ -414,7 +413,7 @@ const CleaningSection = ({ goBack, site, user, cleaningRecords = [], setCleaning
       {/* History */}
       <div style={card}>
         <div style={sectionHeader}>
-          <FaClock color="#16a34a" />
+          <FaClock color="#1d6d58" />
           Cleaning history
         </div>
 
