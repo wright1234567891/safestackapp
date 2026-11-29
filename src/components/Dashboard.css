@@ -1,0 +1,1016 @@
+/* Overview only. Uses the existing SafeStack palette and shared app shell. */
+.ss-overview {
+  color: var(--ss-ink, #243b33);
+  min-width: 0;
+}
+.ss-overview * {
+  box-sizing: border-box;
+}
+.ss-overview :is(h1, h2, h3, p) {
+  margin-top: 0;
+}
+.ss-overview h2 {
+  font-size: 18px;
+  line-height: 1.35;
+  letter-spacing: -0.35px;
+  margin: 0;
+  font-weight: 650;
+}
+.ss-overview h3 {
+  font-size: 14px;
+  letter-spacing: 0;
+  font-weight: 650;
+  margin: 0;
+}
+.ss-overview :is(button, summary, input) {
+  font: inherit;
+}
+.ss-overview button {
+  touch-action: manipulation;
+}
+.ss-overview svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.ss-overview .sso-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 24px;
+  flex-wrap: wrap;
+}
+.ss-overview .sso-heading h1 {
+  font-size: clamp(27px, 2.4vw, 34px);
+  font-weight: 650;
+  letter-spacing: -1px;
+  margin: 0 0 9px;
+  line-height: 1.2;
+}
+.ss-overview .sso-heading h1 > span {
+  color: #7b965b;
+}
+.ss-overview .sso-eyebrow {
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+  color: #61715b;
+  margin: 0 0 9px;
+}
+.ss-overview .sso-muted {
+  font-size: 14px;
+  color: var(--ss-muted, #607066);
+  line-height: 1.6;
+  margin: 0;
+}
+.ss-overview .sso-small {
+  font-size: 12px;
+  color: var(--ss-muted, #607066);
+  line-height: 1.65;
+  margin: 0;
+}
+.ss-overview .sso-after {
+  margin: 12px 0;
+}
+.ss-overview .sso-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid #dce4d8;
+  border-radius: 8px;
+  background: var(--ss-surface, #fff);
+  color: var(--ss-ink, #243b33);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  min-height: 39px;
+  padding: 9px 12px;
+  cursor: pointer;
+  max-width: 100%;
+  text-align: center;
+}
+.ss-overview .sso-button:hover:not(:disabled) {
+  background: #eef3e9;
+  border-color: #bdcdb2;
+}
+.ss-overview .sso-button--quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ss-green, #1b604e);
+  padding-left: 0;
+  padding-right: 0;
+}
+.ss-overview .sso-button--quiet:hover:not(:disabled) {
+  background: transparent;
+  color: var(--ss-green-dark, #174e43);
+}
+.ss-overview .sso-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.ss-overview .sso-message {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 13px 16px;
+  background: #edf3e8;
+  border: 1px solid #dae5d4;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #355b45;
+  line-height: 1.6;
+  margin: 0 0 20px;
+}
+.ss-overview .sso-message--error {
+  background: #fcf0eb;
+  color: #98432f;
+  border-color: #edcfc4;
+}
+.ss-overview .sso-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 15px;
+  margin-bottom: 20px;
+}
+.ss-overview .sso-stat {
+  display: block;
+  text-align: left;
+  border: 1px solid #dce4d8;
+  border-radius: 11px;
+  padding: 21px 22px;
+  background: var(--ss-surface, #fff);
+  color: var(--ss-ink, #243b33);
+  min-width: 0;
+  cursor: pointer;
+}
+.ss-overview .sso-stat:hover {
+  border-color: #b7caae;
+  box-shadow: 0 2px 8px #243b3308;
+}
+.ss-overview .sso-stat-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--ss-muted, #607066);
+  margin-bottom: 12px;
+}
+.ss-overview .sso-stat-label svg {
+  width: 19px;
+  height: 19px;
+  color: var(--ss-green, #1b604e);
+}
+.ss-overview .sso-stat > strong {
+  display: block;
+  font-size: 30px;
+  letter-spacing: -0.7px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.ss-overview .sso-stat > strong > small {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--ss-muted, #607066);
+}
+.ss-overview .sso-stat-detail {
+  display: block;
+  font-size: 11px;
+  color: var(--ss-muted, #607066);
+  margin-top: 10px;
+  line-height: 1.6;
+}
+.ss-overview .sso-stat--primary {
+  background: var(--ss-green, #1b604e);
+  border-color: var(--ss-green, #1b604e);
+  color: #fff;
+}
+.ss-overview .sso-stat--primary:hover {
+  background: var(--ss-green-dark, #174e43);
+  border-color: var(--ss-green-dark, #174e43);
+}
+.ss-overview
+  .sso-stat--primary
+  :is(.sso-stat-label, .sso-stat-label svg, .sso-stat-detail, strong > small) {
+  color: #edf4e9;
+}
+.ss-overview .sso-priorities {
+  display: grid;
+  gap: 9px;
+  margin-bottom: 20px;
+}
+.ss-overview .sso-priorities:empty {
+  display: none;
+}
+.ss-overview .sso-priority {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  background: #faf1dc;
+  color: #806020;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.ss-overview .sso-priority > span {
+  flex: 1;
+  min-width: 180px;
+}
+.ss-overview .sso-priority--danger {
+  background: #fcf0eb;
+  color: #9b432e;
+}
+.ss-overview .sso-priority > .sso-button {
+  color: inherit;
+  min-height: 30px;
+  padding-top: 0;
+  padding-bottom: 0;
+  flex-shrink: 0;
+}
+.ss-overview .sso-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.ss-overview .sso-panel {
+  background: var(--ss-surface, #fff);
+  border: 1px solid #dce4d8;
+  border-radius: 11px;
+  padding: 22px;
+  min-width: 0;
+}
+.ss-overview .sso-panel-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 19px;
+}
+.ss-overview .sso-panel-heading .sso-small {
+  margin-top: 5px;
+  font-size: 11px;
+}
+.ss-overview .sso-heading-icon {
+  color: var(--ss-green, #1b604e);
+  margin-top: 4px;
+}
+.ss-overview .sso-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 5px;
+  padding: 4px 7px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  background: var(--ss-sage, #eaf0e7);
+  color: var(--ss-green, #1b604e);
+  white-space: nowrap;
+}
+.ss-overview .sso-badge--amber {
+  background: #faf1dc;
+  color: #806020;
+}
+.ss-overview .sso-badge--red {
+  background: #fcf0eb;
+  color: #9b432e;
+}
+.ss-overview .sso-periods {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 4px;
+  background: #f0f3eb;
+  border-radius: 7px;
+  width: max-content;
+  max-width: 100%;
+  margin-bottom: 17px;
+}
+.ss-overview .sso-periods button {
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  color: var(--ss-muted, #607066);
+  font-size: 12px;
+  min-height: 31px;
+  padding: 6px 12px;
+}
+.ss-overview .sso-periods button[aria-pressed="true"] {
+  background: #fff;
+  color: var(--ss-green, #1b604e);
+  box-shadow: 0 1px 5px #233f3212;
+  font-weight: 600;
+}
+.ss-overview .sso-progress-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ss-muted, #607066);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  margin: 0 0 9px;
+}
+.ss-overview .sso-progress {
+  height: 6px;
+  background: #edf1e9;
+  border-radius: 5px;
+  overflow: hidden;
+  margin-bottom: 7px;
+}
+.ss-overview .sso-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: var(--ss-green, #1b604e);
+}
+.ss-overview .sso-task {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--ss-line, #e3e8e1);
+}
+.ss-overview .sso-task > div {
+  flex: 1;
+  min-width: 0;
+}
+.ss-overview .sso-task strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ss-overview .sso-task small {
+  display: block;
+  font-size: 11px;
+  color: var(--ss-muted, #607066);
+  line-height: 1.6;
+  margin-top: 4px;
+}
+.ss-overview .sso-task .sso-button {
+  padding: 5px 8px;
+  min-height: 33px;
+  font-size: 11px;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.ss-overview .sso-task .sso-button svg {
+  width: 13px;
+  height: 13px;
+}
+.ss-overview .sso-task-state {
+  color: #91753c;
+  align-self: flex-start;
+  margin-top: 3px;
+}
+.ss-overview .sso-task-state.is-done {
+  color: var(--ss-green, #1b604e);
+}
+.ss-overview .sso-panel-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 13px;
+  flex-wrap: wrap;
+}
+.ss-overview .sso-panel-footer .sso-small {
+  font-size: 11px;
+}
+.ss-overview .sso-panel-footer .sso-button {
+  font-size: 11px;
+  min-height: 30px;
+}
+.ss-overview .sso-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.ss-overview .sso-filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #fff;
+  color: var(--ss-muted, #607066);
+  border: 1px solid #dfe6dc;
+  border-radius: 5px;
+  padding: 5px 7px;
+  min-height: 30px;
+  font-size: 11px;
+}
+.ss-overview .sso-filters button[aria-pressed="true"] {
+  background: var(--ss-sage, #eaf0e7);
+  color: var(--ss-green, #1b604e);
+  border-color: transparent;
+  font-weight: 600;
+}
+.ss-overview .sso-filters button > span {
+  font-variant-numeric: tabular-nums;
+}
+.ss-overview .sso-stock-group {
+  border-bottom: 1px solid var(--ss-line, #e3e8e1);
+}
+.ss-overview .sso-stock-group > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  list-style: none;
+  padding: 13px 0;
+  cursor: pointer;
+}
+.ss-overview .sso-stock-group > summary::-webkit-details-marker {
+  display: none;
+}
+.ss-overview .sso-stock-group > summary::marker {
+  content: "";
+}
+.ss-overview .sso-stock-group > summary > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.ss-overview .sso-stock-group summary strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ss-overview .sso-stock-group summary small {
+  display: block;
+  font-size: 11px;
+  color: var(--ss-muted, #607066);
+  margin-top: 3px;
+}
+.ss-overview .sso-stock-symbol {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  border-radius: 8px;
+  background: #faf1dc;
+  color: #806020;
+  flex-shrink: 0;
+}
+.ss-overview .sso-stock-symbol.is-danger {
+  background: #fcf0eb;
+  color: #9b432e;
+}
+.ss-overview .sso-chevron {
+  width: 13px;
+  height: 13px;
+  color: #87977d;
+}
+.ss-overview .sso-stock-group[open] > summary > .sso-chevron {
+  transform: rotate(90deg);
+}
+.ss-overview .sso-batch {
+  padding: 0 0 15px 41px;
+}
+.ss-overview .sso-batch + .sso-batch {
+  padding-top: 13px;
+  border-top: 1px solid var(--ss-line, #e3e8e1);
+}
+.ss-overview .sso-batch .sso-small {
+  font-size: 11px;
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+.ss-overview .sso-batch-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  margin-bottom: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.ss-overview .sso-batch-meta strong {
+  font-weight: 600;
+}
+.ss-overview .sso-batch-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.ss-overview .sso-batch-action .sso-button {
+  font-size: 11px;
+  min-height: 30px;
+}
+.ss-overview .sso-date-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.ss-overview .sso-date-form label {
+  display: grid;
+  gap: 5px;
+  font-size: 11px;
+  flex: 1;
+  min-width: 130px;
+  color: var(--ss-muted, #607066);
+}
+.ss-overview .sso-date-form input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  font-size: 13px;
+  border: 1px solid #dce4d8;
+  border-radius: 7px;
+  min-height: 40px;
+  padding: 8px 9px;
+  color: var(--ss-ink, #243b33);
+  background: #fff;
+}
+.ss-overview .sso-date-form .sso-button {
+  font-size: 11px;
+  min-height: 40px;
+  flex-shrink: 0;
+}
+.ss-overview .sso-retained {
+  font-size: 11px;
+  color: var(--ss-muted, #607066);
+  margin-top: 15px;
+}
+.ss-overview .sso-retained > summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+.ss-overview .sso-retained p {
+  margin-top: 6px;
+}
+.ss-overview .sso-empty {
+  padding: 24px 0;
+  color: var(--ss-muted, #607066);
+  font-size: 13px;
+  line-height: 1.7;
+  margin: 0;
+}
+.ss-overview .sso-inline-warning {
+  padding: 12px 14px;
+  background: #faf1dc;
+  border-radius: 7px;
+  color: #806020;
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 14px 0 0;
+}
+.ss-overview .sso-section {
+  margin-top: 28px;
+}
+.ss-overview .sso-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 15px;
+  flex-wrap: wrap;
+}
+.ss-overview .sso-section-heading .sso-small {
+  margin-top: 5px;
+}
+.ss-overview .sso-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.ss-overview .sso-shortcut {
+  min-width: 0;
+  background: #fff;
+  border: 1px solid #dce4d8;
+  border-radius: 9px;
+  overflow: hidden;
+}
+.ss-overview .sso-shortcut:hover {
+  border-color: #b2c5a8;
+}
+.ss-overview .sso-tool-button {
+  width: 100%;
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  padding: 16px;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--ss-ink, #243b33);
+  min-width: 0;
+}
+.ss-overview .sso-tool-button > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.ss-overview .sso-tool-button strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ss-overview .sso-tool-button small {
+  display: block;
+  font-size: 11px;
+  color: var(--ss-muted, #607066);
+  margin-top: 4px;
+  line-height: 1.6;
+}
+.ss-overview .sso-tool-icon {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: #eef3e9;
+  color: var(--ss-green, #1b604e);
+  flex-shrink: 0;
+}
+.ss-overview .sso-tool-icon svg {
+  width: 15px;
+  height: 15px;
+}
+.ss-overview .sso-tool-arrow {
+  width: 12px;
+  height: 12px;
+  color: #8a9b80;
+  margin-left: auto;
+}
+.ss-overview .sso-shortcut-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  padding: 5px 12px;
+  background: #f1f5ed;
+  border-top: 1px solid var(--ss-line, #e3e8e1);
+}
+.ss-overview .sso-shortcut-controls .sso-button {
+  min-height: 32px;
+  font-size: 11px;
+}
+.ss-overview .sso-editor-note {
+  font-size: 12px;
+  color: var(--ss-muted, #607066);
+  background: #edf3e8;
+  padding: 12px 14px;
+  border-radius: 7px;
+  line-height: 1.6;
+  margin: 0 0 14px;
+}
+.ss-overview .sso-catalog {
+  padding: 21px 23px;
+  background: #fff;
+  border: 1px solid #dce4d8;
+  border-radius: 11px;
+  margin-top: 18px;
+}
+.ss-overview .sso-catalog-heading {
+  margin-bottom: 23px;
+}
+.ss-overview .sso-catalog-heading .sso-small {
+  margin-top: 5px;
+}
+.ss-overview .sso-catalog-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 25px 32px;
+}
+.ss-overview .sso-catalog-groups > section {
+  min-width: 0;
+}
+.ss-overview .sso-catalog-groups h3 {
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--ss-line, #e3e8e1);
+  margin-bottom: 6px;
+}
+.ss-overview .sso-catalog-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid #f0f3ec;
+  min-width: 0;
+}
+.ss-overview .sso-catalog-row:last-child {
+  border-bottom: 0;
+}
+.ss-overview .sso-catalog-row > button:first-child {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 13px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--ss-ink, #243b33);
+  padding: 11px 0;
+  min-height: 42px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ss-overview .sso-catalog-row > button:first-child > span {
+  color: var(--ss-green, #1b604e);
+  display: flex;
+  flex-shrink: 0;
+}
+.ss-overview .sso-catalog-row > button:first-child:hover {
+  color: var(--ss-green, #1b604e);
+}
+.ss-overview .sso-pin {
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: #718167;
+  border: 0;
+  border-radius: 5px;
+  padding: 8px;
+  min-height: 34px;
+  min-width: 34px;
+  flex-shrink: 0;
+}
+.ss-overview .sso-pin[aria-pressed="true"] {
+  color: var(--ss-green, #1b604e);
+  background: var(--ss-sage, #eaf0e7);
+}
+.ss-overview .sso-pin[aria-pressed="true"] svg {
+  fill: #d5e2ca;
+}
+.ss-overview .sso-records {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.ss-overview .sso-record {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 0;
+  border: 0;
+  border-bottom: 1px solid var(--ss-line, #e3e8e1);
+  background: transparent;
+  width: 100%;
+  text-align: left;
+  color: var(--ss-ink, #243b33);
+  min-width: 0;
+}
+.ss-overview .sso-record:last-child {
+  border-bottom: 0;
+}
+.ss-overview .sso-record > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.ss-overview .sso-record strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ss-overview .sso-record small {
+  display: block;
+  color: var(--ss-muted, #607066);
+  font-size: 11px;
+  margin-top: 4px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.ss-overview .sso-record-icon {
+  color: var(--ss-green, #1b604e);
+}
+.ss-overview .sso-record-time {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-shrink: 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ss-muted, #607066);
+}
+.ss-overview .sso-record-time svg {
+  width: 12px;
+  height: 12px;
+}
+.ss-overview .sso-records-note {
+  padding: 12px 0;
+}
+.ss-overview .sso-widget-drawer > summary {
+  font-size: 13px;
+  color: var(--ss-muted, #607066);
+  padding: 8px 0;
+  cursor: pointer;
+}
+.ss-overview .sso-widget-drawer[open] > summary {
+  margin-bottom: 14px;
+}
+.ss-overview .ss-tools-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.ss-overview .ss-tool-graph {
+  grid-column: 1/-1;
+}
+@media (max-width: 1150px) {
+  .ss-overview .sso-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ss-overview .sso-stat {
+    padding: 18px;
+  }
+  .ss-overview .sso-stat > strong {
+    font-size: 27px;
+  }
+  .ss-overview .sso-shortcuts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 650px) {
+  .ss-overview .sso-heading {
+    gap: 14px;
+    margin-bottom: 19px;
+  }
+  .ss-overview .sso-heading h1 {
+    font-size: 28px;
+  }
+  .ss-overview .sso-muted {
+    font-size: 13px;
+  }
+  .ss-overview .sso-stats {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+  }
+  .ss-overview .sso-stat {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 12px;
+    padding: 14px 16px;
+  }
+  .ss-overview .sso-stat-label {
+    grid-column: 1;
+    grid-row: 1;
+    margin: 0;
+    font-size: 12px;
+  }
+  .ss-overview .sso-stat-label svg {
+    display: none;
+  }
+  .ss-overview .sso-stat > strong {
+    grid-column: 2;
+    grid-row: 1/3;
+    font-size: 24px;
+    max-width: 145px;
+    text-align: right;
+  }
+  .ss-overview .sso-stat > strong > small {
+    font-size: 11px;
+  }
+  .ss-overview .sso-stat-detail {
+    grid-column: 1;
+    grid-row: 2;
+    font-size: 11px;
+    margin-top: 6px;
+  }
+  .ss-overview .sso-priority {
+    align-items: flex-start;
+    padding: 12px 14px;
+  }
+  .ss-overview .sso-priority > span {
+    min-width: 0;
+  }
+  .ss-overview .sso-priority > .sso-button {
+    margin-left: 28px;
+    min-height: 35px;
+  }
+  .ss-overview .sso-panel {
+    padding: 17px;
+  }
+  .ss-overview .sso-task {
+    gap: 9px;
+  }
+  .ss-overview .sso-task .sso-button {
+    min-height: 42px;
+  }
+  .ss-overview .sso-periods button {
+    min-height: 39px;
+    padding: 7px 11px;
+  }
+  .ss-overview .sso-filters button {
+    min-height: 39px;
+    padding: 7px 9px;
+  }
+  .ss-overview .sso-button {
+    min-height: 43px;
+  }
+  .ss-overview .sso-batch {
+    padding-left: 0;
+  }
+  .ss-overview .sso-date-form input {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  .ss-overview .sso-date-form .sso-button {
+    min-height: 44px;
+  }
+  .ss-overview .sso-section {
+    margin-top: 24px;
+  }
+  .ss-overview .sso-section-heading {
+    gap: 12px;
+  }
+  .ss-overview .sso-tool-button {
+    padding: 13px 12px;
+    gap: 9px;
+  }
+  .ss-overview .sso-tool-icon {
+    width: 27px;
+    height: 29px;
+  }
+  .ss-overview .sso-tool-arrow {
+    display: none;
+  }
+  .ss-overview .sso-shortcuts {
+    gap: 10px;
+  }
+  .ss-overview .sso-shortcut-controls {
+    padding: 5px 9px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .ss-overview .sso-shortcut-controls .sso-button {
+    min-height: 40px;
+  }
+  .ss-overview .sso-catalog {
+    padding: 17px;
+  }
+  .ss-overview .sso-catalog-groups {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+  }
+  .ss-overview .sso-pin {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .ss-overview .sso-record-time {
+    align-self: flex-start;
+    padding-top: 3px;
+    gap: 6px;
+  }
+  .ss-overview .sso-record-time svg {
+    display: none;
+  }
+  .ss-overview .ss-tools-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 360px) {
+  .ss-overview .sso-task .sso-button > svg {
+    display: none;
+  }
+  .ss-overview .sso-tool-button strong {
+    font-size: 12px;
+  }
+  .ss-overview .sso-tool-button small {
+    font-size: 11px;
+  }
+  .ss-overview .sso-tool-icon {
+    display: none;
+  }
+  .ss-overview .sso-stat > strong {
+    max-width: 132px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ss-overview * {
+    scroll-behavior: auto;
+  }
+}
+@media print {
+  .ss-overview .sso-button,
+  .ss-overview .sso-periods,
+  .ss-overview .sso-filters,
+  .ss-overview .sso-catalog,
+  .ss-overview .sso-shortcut-controls,
+  .ss-overview .sso-widget-drawer {
+    display: none;
+  }
+  .ss-overview .sso-panel,
+  .ss-overview .sso-stat {
+    break-inside: avoid;
+  }
+}

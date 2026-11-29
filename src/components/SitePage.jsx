@@ -3,7 +3,7 @@ import React, {
   useEffect,
   useMemo,
   useState,
-  useCallback,
+  useRef,
   lazy,
   Suspense,
 } from "react";
@@ -55,8 +55,7 @@ import {
   doc,
   getDoc,
   setDoc,
-  updateDoc,
-  increment,
+  runTransaction,
   serverTimestamp,
 } from "firebase/firestore";
 
@@ -86,6 +85,15 @@ import VenuePicker from "./VenuePicker";
 import OpeningGate from "./OpeningGate";
 import Dashboard from "./Dashboard";
 import ModuleBoundary from "./ModuleBoundary";
+import {
+  recordDate,
+  londonDay,
+  labelDate,
+  checklistOverview,
+  stockOverview,
+  equipmentOverview,
+  recentOverviewRecords,
+} from "./dashboardOverview";
 
 const sites = [
   { id: "thorganby", label: "Thorganby Site" },
@@ -110,59 +118,8 @@ const COLLECTIONS = {
   stockBatches: "stockBatches",
 };
 
-const TEMP_LIMITS = {
-  Fridge: { min: 0, max: 5 },
-  Freezer: { max: -18 },
-};
-
-const toDate = (ts) =>
-  ts?.toDate ? ts.toDate() : ts instanceof Date ? ts : null;
-
-const isSameDay = (a, b) =>
-  a &&
-  b &&
-  a.getFullYear() === b.getFullYear() &&
-  a.getMonth() === b.getMonth() &&
-  a.getDate() === b.getDate();
-
-const withinLastDays = (d, days) => {
-  const now = new Date();
-  const end = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate(),
-    23,
-    59,
-    59,
-    999,
-  );
-  const from = new Date(end);
-  from.setDate(end.getDate() - (days - 1));
-  from.setHours(0, 0, 0, 0);
-  const dd = toDate(d);
-  return dd ? dd >= from && dd <= end : false;
-};
-
-const sameMonth = (a, b) =>
-  a &&
-  b &&
-  a.getFullYear() === b.getFullYear() &&
-  a.getMonth() === b.getMonth();
-
-const isToday = (d) => {
-  const dd = toDate(d);
-  if (!dd) return false;
-  const now = new Date();
-  return isSameDay(dd, now);
-};
-
-const norm = (s = "") =>
-  s
-    .toString()
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, " ")
-    .replace(/[^\w\s]/g, "");
+const toDate = recordDate;
+const isSameDay = (a, b) => Boolean(a && b && londonDay(a) === londonDay(b));
 
 const buildChecklistsFromTemplates = (
   siteId,
@@ -337,6 +294,7 @@ const SortableDashboardTile = ({
   editMode,
   enabled,
   toggleWidget,
+  disabled = false,
 }) => {
   const {
     attributes,
@@ -345,7 +303,7 @@ const SortableDashboardTile = ({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: sec.key, disabled: !editMode });
+  } = useSortable({ id: sec.key, disabled: !editMode || disabled });
   const isGraph = sec.type === "customReport";
   return (
     <div
@@ -365,6 +323,7 @@ const SortableDashboardTile = ({
         <div className="ss-tool-edit">
           <button
             className="ss-drag-handle"
+            disabled={disabled}
             {...attributes}
             {...listeners}
             aria-label={"Move " + sec.label}
@@ -373,6 +332,7 @@ const SortableDashboardTile = ({
           </button>
           <button
             className="ss-tool-visibility"
+            disabled={disabled}
             aria-label={(enabled ? "Hide " : "Show ") + sec.label}
             aria-pressed={enabled}
             onClick={() => toggleWidget(sec.key)}
@@ -436,12 +396,10 @@ const SitePage = ({ user, onLogout }) => {
   const [selectedSite, setSelectedSite] = useState(null);
   const [dataState, setDataState] = useState({});
   const [dashboardError, setDashboardError] = useState("");
-  const [todayKey, setTodayKey] = useState(() => new Date().toDateString());
+  const [overviewClock, setOverviewClock] = useState(() => Date.now());
+  const todayKey = londonDay(new Date(Math.max(overviewClock, Date.now())));
   useEffect(() => {
-    const timer = window.setInterval(
-      () => setTodayKey(new Date().toDateString()),
-      30000,
-    );
+    const timer = window.setInterval(() => setOverviewClock(Date.now()), 30000);
     return () => window.clearInterval(timer);
   }, []);
   const [activeSection, setActiveSection] = useState(null);
@@ -454,17 +412,27 @@ const SitePage = ({ user, onLogout }) => {
   const [equipment, setEquipment] = useState([]);
   const [cleanLogs, setCleanLogs] = useState([]);
   const [stockBatches, setStockBatches] = useState([]);
+  const [stockItems, setStockItems] = useState([]);
+  const [goodsInRecords, setGoodsInRecords] = useState([]);
   const [checklists, setChecklists] = useState([]);
   const [customReports, setCustomReports] = useState([]);
 
   const [tempChecks, setTempChecks] = useState([]);
   const [cleaningRecords, setCleaningRecords] = useState([]);
 
-  const [overviewMode, setOverviewMode] = useState("ALL");
+  const [overviewMode, setOverviewMode] = useState("DAILY");
   const [editDashboard, setEditDashboard] = useState(false);
   const [dashboardConfig, setDashboardConfig] = useState(null);
   const [stockUseByDrafts, setStockUseByDrafts] = useState({});
-  const [stockActionDrafts, setStockActionDrafts] = useState({});
+  const [preferencesLoading, setPreferencesLoading] = useState(true);
+  const [preferencesReady, setPreferencesReady] = useState(false);
+  const [preferencesAttempt, setPreferencesAttempt] = useState(0);
+  const [dashboardSaving, setDashboardSaving] = useState(false);
+  const dashboardSaveInFlight = useRef(false);
+  const preferenceVenue = useRef(selectedSite);
+  useEffect(() => {
+    preferenceVenue.current = selectedSite;
+  }, [selectedSite]);
   const [openingComplete, setOpeningComplete] = useState(false);
 
   const [openingBypassed, setOpeningBypassed] = useState(false);
@@ -516,14 +484,17 @@ const SitePage = ({ user, onLogout }) => {
     if (!selectedSite) return;
 
     setDataState({});
+    let active = true;
     const subscribe = (key, source, onValue, onError) =>
       onSnapshot(
         source,
         (snapshot) => {
+          if (!active) return;
           onValue(snapshot);
           setDataState((previous) => ({ ...previous, [key]: "ready" }));
         },
         (error) => {
+          if (!active) return;
           onError?.(error);
           setDataState((previous) => ({ ...previous, [key]: "error" }));
         },
@@ -612,6 +583,29 @@ const SitePage = ({ user, onLogout }) => {
       () => setStockBatches([]),
     );
 
+    const unsubStockItems = subscribe(
+      "stockItems",
+      collection(db, "stockItems"),
+      (snap) =>
+        setStockItems(
+          snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .filter(filterForSelectedSite),
+        ),
+      () => setStockItems([]),
+    );
+    const unsubGoodsIn = subscribe(
+      "goodsIn",
+      collection(db, "goodsIn"),
+      (snap) =>
+        setGoodsInRecords(
+          snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .filter(filterForSelectedSite),
+        ),
+      () => setGoodsInRecords([]),
+    );
+
     const unsubCustomReports = subscribe(
       "reports",
 
@@ -624,6 +618,9 @@ const SitePage = ({ user, onLogout }) => {
     );
 
     return () => {
+      active = false;
+      unsubStockItems();
+      unsubGoodsIn();
       unsubSiteTemplates();
 
       unsubTemplates();
@@ -651,83 +648,16 @@ const SitePage = ({ user, onLogout }) => {
     );
   }, [selectedSite, siteTemplates, templates, legacyChecklists]);
 
-  const overview = useMemo(() => {
-    const today = new Date(todayKey);
-
-    const getLatestForChecklist = (cl) => {
-      const t = norm(cl.title || "");
-      const matches = completed.filter((c) => {
-        const cid = c.checklistId || c.checklistRef || c.checklist_id;
-        const tid = c.templateId;
-
-        if (cl._source === "template" && tid && tid === cl.id) return true;
-        if (cl._source !== "template" && cid && cid === cl.id) return true;
-
-        const ct = norm(c.title || c.checklistTitle || "");
-        return t && ct && ct === t;
-      });
-
-      if (!matches.length) return null;
-
-      matches.sort(
-        (a, b) =>
-          (b.completedAt?.toMillis?.() ?? b.createdAt?.toMillis?.() ?? 0) -
-          (a.completedAt?.toMillis?.() ?? a.createdAt?.toMillis?.() ?? 0),
-      );
-
-      return matches[0]?.completedAt || matches[0]?.createdAt || null;
-    };
-
-    const buckets = {
-      daily: { total: 0, done: 0 },
-      weekly: { total: 0, done: 0 },
-      monthly: { total: 0, done: 0 },
-    };
-
-    checklists.forEach((cl) => {
-      const freq = (cl.frequency || "Ad hoc").toString().trim().toLowerCase();
-      if (!["daily", "weekly", "monthly"].includes(freq)) return;
-
-      const latest = getLatestForChecklist(cl);
-      const latestDate = latest ? toDate(latest) : null;
-
-      buckets[freq].total += 1;
-
-      if (freq === "daily" && latestDate && isSameDay(latestDate, today))
-        buckets.daily.done += 1;
-      if (freq === "weekly" && latestDate && withinLastDays(latestDate, 7))
-        buckets.weekly.done += 1;
-      if (freq === "monthly" && latestDate && sameMonth(latestDate, today))
-        buckets.monthly.done += 1;
-    });
-
-    let totalDue = 0;
-    let totalDone = 0;
-    let label = "";
-
-    if (overviewMode === "DAILY") {
-      totalDue = buckets.daily.total;
-      totalDone = buckets.daily.done;
-      label = totalDue ? `Daily ${totalDone}/${totalDue}` : "No daily due";
-    } else if (overviewMode === "WEEKLY") {
-      totalDue = buckets.weekly.total;
-      totalDone = buckets.weekly.done;
-      label = totalDue ? `Weekly ${totalDone}/${totalDue}` : "No weekly due";
-    } else if (overviewMode === "MONTHLY") {
-      totalDue = buckets.monthly.total;
-      totalDone = buckets.monthly.done;
-      label = totalDue ? `Monthly ${totalDone}/${totalDue}` : "No monthly due";
-    } else {
-      totalDue =
-        buckets.daily.total + buckets.weekly.total + buckets.monthly.total;
-      totalDone =
-        buckets.daily.done + buckets.weekly.done + buckets.monthly.done;
-      label = totalDue ? `${totalDone}/${totalDue} done` : "All clear";
-    }
-
-    const percent = totalDue ? (totalDone / totalDue) * 100 : 100;
-    return { buckets, totalDue, totalDone, percent, label };
-  }, [checklists, completed, overviewMode, todayKey]);
+  const overview = useMemo(
+    () =>
+      checklistOverview(
+        checklists,
+        completed,
+        overviewMode,
+        new Date(Math.max(overviewClock, Date.now())),
+      ),
+    [checklists, completed, overviewMode, overviewClock],
+  );
 
   useEffect(() => {
     if (!selectedSite) return;
@@ -737,7 +667,9 @@ const SitePage = ({ user, onLogout }) => {
       const isOpening = title.includes("opening");
 
       const d = toDate(c.completedAt || c.createdAt);
-      const doneToday = d ? isSameDay(d, new Date()) : false;
+      const doneToday = d
+        ? d.getTime() <= Date.now() + 1000 && isSameDay(d, new Date())
+        : false;
 
       return isOpening && doneToday;
     });
@@ -745,306 +677,107 @@ const SitePage = ({ user, onLogout }) => {
     setOpeningComplete(openingDoneToday);
   }, [selectedSite, completed, todayKey]);
 
-  const todayCompliance = useMemo(() => {
-    let clPass = 0;
-    let clTotal = 0;
-
-    completed.forEach((run) => {
-      const t = run.completedAt || run.createdAt;
-      if (!isToday(t)) return;
-
-      const qs = Array.isArray(run.questions) ? run.questions : [];
-      qs.forEach((q) => {
-        const hasAnswer = (q?.answer ?? "") !== "";
-        if (!hasAnswer) return;
-
-        const isPass = !(q?.corrective || "").toString().trim();
-        if (isPass) clPass += 1;
-        clTotal += 1;
-      });
-    });
-
-    const todayStr = new Date(todayKey).toLocaleDateString();
-    let tPass = 0;
-    let tTotal = 0;
-
-    equipment
-      .filter((eq) => eq.type === "Fridge" || eq.type === "Freezer")
-      .forEach((eq) => {
-        const recs = Array.isArray(eq.records) ? eq.records : [];
-        recs.forEach((r) => {
-          if (r?.date !== todayStr) return;
-
-          const temp = Number(r?.temp);
-          if (Number.isNaN(temp)) return;
-
-          const pass =
-            eq.type === "Fridge"
-              ? temp >= TEMP_LIMITS.Fridge.min && temp <= TEMP_LIMITS.Fridge.max
-              : temp <= TEMP_LIMITS.Freezer.max;
-
-          if (pass) tPass += 1;
-          tTotal += 1;
-        });
-      });
-
-    let cPass = 0;
-    let cTotal = 0;
-
-    cleanLogs.forEach((log) => {
-      if (!isToday(log.createdAt)) return;
-      cPass += 1;
-      cTotal += 1;
-    });
-
-    const totalPass = clPass + tPass + cPass;
-    const total = clTotal + tTotal + cTotal;
-    const pct = total ? Math.round((totalPass / total) * 100) : 100;
-
-    return {
-      totalPass,
-      total,
-      pct,
-      cl: { pass: clPass, total: clTotal },
-      t: { pass: tPass, total: tTotal },
-      c: { pass: cPass, total: cTotal },
-    };
-  }, [completed, equipment, cleanLogs, todayKey]);
-
-  const daysUntil = useCallback(
-    (value, referenceDay = todayKey) => {
-      if (!value) return null;
-
-      let d;
-
-      if (value?.toDate) {
-        d = value.toDate();
-      } else if (value instanceof Date) {
-        d = new Date(value);
-      } else {
-        d = new Date(value);
-      }
-
-      if (Number.isNaN(d.getTime())) return null;
-
-      const today = new Date(referenceDay);
-      today.setHours(0, 0, 0, 0);
-      d.setHours(0, 0, 0, 0);
-
-      return Math.ceil((d - today) / (1000 * 60 * 60 * 24));
-    },
-    [todayKey],
+  const temperatureSummary = useMemo(
+    () =>
+      equipmentOverview(
+        equipment,
+        new Date(Math.max(overviewClock, Date.now())),
+      ),
+    [equipment, overviewClock],
+  );
+  const failedTempAlerts = temperatureSummary.failed;
+  const stockSummary = useMemo(
+    () =>
+      stockOverview(
+        stockBatches,
+        stockItems,
+        new Date(Math.max(overviewClock, Date.now())),
+      ),
+    [stockBatches, stockItems, overviewClock],
+  );
+  const stockAlerts = stockSummary.alerts;
+  const recentRecords = useMemo(
+    () =>
+      recentOverviewRecords(
+        completed,
+        cleanLogs,
+        temperatureSummary.logs,
+        goodsInRecords,
+        new Date(Math.max(overviewClock, Date.now())),
+      ),
+    [
+      completed,
+      cleanLogs,
+      temperatureSummary.logs,
+      goodsInRecords,
+      overviewClock,
+    ],
   );
 
-  const stockAlerts = useMemo(() => {
-    return stockBatches
-
-      .filter((batch) => {
-        const status = (batch.status || "active").toString().toLowerCase();
-
-        const remaining = Number(
-          batch.quantityRemaining ?? batch.quantity ?? 0,
+  const updateStockBatchUseBy = async (batchId, value) => {
+    const confirmed = labelDate(value);
+    if (!confirmed)
+      throw new Error("Enter the confirmed date shown on this batch's label.");
+    const batchRef = doc(db, "stockBatches", batchId);
+    const movementRef = doc(collection(db, "stockMovements"));
+    await runTransaction(db, async (transaction) => {
+      const snapshot = await transaction.get(batchRef);
+      if (!snapshot.exists())
+        throw new Error(
+          "This batch has been removed. Reopen Stock to review its records.",
         );
-
-        if (status === "closed" || remaining <= 0) return false;
-
-        if (!batch.useByDate || batch.needsUseByReview === true) return true;
-
-        const days = daysUntil(batch.useByDate, todayKey);
-
-        if (days === null) return false;
-
-        if (days < 0) return true;
-
-        const acknowledged =
-          batch.acknowledgedUseByRisk === true &&
-          batch.acknowledgedUseByDate === batch.useByDate;
-
-        return days <= 3 && !acknowledged;
-      })
-
-      .sort((a, b) => {
-        const aMissing = !a.useByDate || a.needsUseByReview === true;
-
-        const bMissing = !b.useByDate || b.needsUseByReview === true;
-
-        if (aMissing && !bMissing) return -1;
-
-        if (!aMissing && bMissing) return 1;
-
-        const aDays = daysUntil(a.useByDate, todayKey) ?? 999;
-
-        const bDays = daysUntil(b.useByDate, todayKey) ?? 999;
-
-        return aDays - bDays;
-      });
-  }, [stockBatches, todayKey, daysUntil]);
-
-  const stockAlertLabel = (batch) => {
-    if (!batch.useByDate || batch.needsUseByReview === true)
-      return "Missing use-by date";
-
-    const days = daysUntil(batch.useByDate);
-
-    if (days < 0) return "Use-by date passed";
-    if (days === 0) return "Use-by today";
-    if (days === 1) return "Use-by tomorrow";
-    return `Use-by in ${days} days`;
-  };
-
-  const failedTempAlerts = useMemo(() => {
-    const todayStr = new Date(todayKey).toLocaleDateString();
-
-    return equipment
-      .filter((eq) => eq.type === "Fridge" || eq.type === "Freezer")
-      .map((eq) => {
-        const recs = Array.isArray(eq.records) ? eq.records : [];
-
-        const todaysRecords = recs.filter((r) => r?.date === todayStr);
-
-        if (!todaysRecords.length) return null;
-
-        const latest = todaysRecords[todaysRecords.length - 1];
-
-        const temp = Number(latest?.temp);
-
-        if (Number.isNaN(temp)) return null;
-
-        const failed =
-          eq.type === "Fridge"
-            ? temp < TEMP_LIMITS.Fridge.min || temp > TEMP_LIMITS.Fridge.max
-            : temp > TEMP_LIMITS.Freezer.max;
-
-        if (!failed) return null;
-
-        return {
-          id: `${eq.id}-${latest.date}`,
-          equipmentName: eq.name || eq.type || "Equipment",
-          equipmentType: eq.type,
-          temp,
-          corrective:
-            latest.corrective ||
-            latest.correctiveAction ||
-            "Corrective action needed",
-        };
-      })
-      .filter(Boolean);
-  }, [equipment, todayKey]);
-
-  const updateStockBatchUseBy = async (batchId, useByDate) => {
-    if (!useByDate) {
-      alert("Please choose a use-by date first.");
-      return;
-    }
-
-    try {
-      await updateDoc(doc(db, "stockBatches", batchId), {
-        useByDate,
-        useBy: useByDate,
-        expiryDate: useByDate,
+      const batch = snapshot.data();
+      if (!filterForSelectedSite(batch) || !batch.stockItemId)
+        throw new Error(
+          "This batch is not linked to a stock item at this venue.",
+        );
+      const itemSnapshot = await transaction.get(
+        doc(db, "stockItems", batch.stockItemId),
+      );
+      if (!itemSnapshot.exists() || !filterForSelectedSite(itemSnapshot.data()))
+        throw new Error(
+          "The linked stock item is no longer available at this venue.",
+        );
+      if (
+        String(batch.status || "active").toLowerCase() === "closed" ||
+        !Number.isFinite(Number(batch.quantityRemaining ?? batch.quantity)) ||
+        !(Number(batch.quantityRemaining ?? batch.quantity) > 0)
+      )
+        throw new Error(
+          "This batch no longer has active stock. Review it in Stock.",
+        );
+      const item = itemSnapshot.data();
+      transaction.update(batchRef, {
+        useByDate: confirmed,
+        useBy: confirmed,
+        expiryDate: confirmed,
         needsUseByReview: false,
+        acknowledgedUseByRisk: false,
         updatedAt: serverTimestamp(),
+        updatedBy: user?.name || "Staff",
       });
-
-      setStockUseByDrafts((prev) => {
-        const next = { ...prev };
-        delete next[batchId];
-        return next;
-      });
-    } catch (error) {
-      console.error("Error updating stock batch use-by date:", error);
-      alert("Failed to update use-by date.");
-    }
-  };
-
-  const acknowledgeStockRisk = async (batch) => {
-    if (!batch?.id || !batch.useByDate) return;
-
-    try {
-      await updateDoc(doc(db, "stockBatches", batch.id), {
-        acknowledgedUseByRisk: true,
-
-        acknowledgedUseByDate: batch.useByDate,
-
-        acknowledgedAt: serverTimestamp(),
-
-        acknowledgedBy:
-          user?.name || user?.displayName || user?.email || "Unknown",
-
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      console.error("Error acknowledging stock risk:", error);
-
-      alert("Failed to acknowledge stock risk.");
-    }
-  };
-
-  const quickAdjustStockBatch = async (batch, type, qtyToAdjust) => {
-    const availableQty = Number(batch.quantityRemaining ?? batch.quantity ?? 0);
-    const qty = Number(qtyToAdjust);
-
-    if (!batch?.id || !batch.stockItemId || !Number.isFinite(qty) || qty <= 0) {
-      alert("Enter a valid quantity first.");
-      return;
-    }
-
-    if (qty > availableQty) {
-      alert(`Only ${availableQty} ${batch.measurement || "unit"} remaining.`);
-      return;
-    }
-
-    try {
-      const newRemaining = availableQty - qty;
-
-      await updateDoc(doc(db, "stockBatches", batch.id), {
-        quantityRemaining: newRemaining,
-        status: newRemaining <= 0 ? "closed" : "active",
-        updatedAt: serverTimestamp(),
-      });
-
-      await updateDoc(doc(db, "stockItems", batch.stockItemId), {
-        quantity: increment(-qty),
-        updatedAt: serverTimestamp(),
-      });
-
-      await addDoc(collection(db, "stockMovements"), {
-        stockItemId: batch.stockItemId,
-        stockItemName: batch.stockItemName || batch.itemName || "Stock item",
-        type,
-        quantity: qty,
-        measurement: batch.measurement || "unit",
-        supplier: batch.supplier || null,
-        location: batch.location || null,
-        wasteReason: type === "waste" ? "Dashboard alert" : null,
-        source: "dashboard-alert",
+      transaction.set(movementRef, {
         site: selectedSite,
+        stockItemId: batch.stockItemId,
+        stockItemName: item.name || batch.stockItemName || "Stock item",
+        measurement: batch.measurement || item.measurement || "unit",
+        type: "date-review",
+        quantity: 0,
+        batchId,
+        previousUseByDate: batch.useByDate || null,
+        useByDate: confirmed,
+        notes: "Confirmed batch label date reviewed from Overview",
+        source: "dashboard-overview",
         createdAt: serverTimestamp(),
-        createdBy: user?.name || user?.displayName || user?.email || "Unknown",
+        createdBy: user?.name || user?.displayName || "Staff",
         createdByUid: user?.uid || user?.id || null,
       });
-
-      if (type === "waste") {
-        await addDoc(collection(db, "wasteLogs"), {
-          site: selectedSite,
-          item: batch.stockItemName || batch.itemName || "Stock item",
-          qty,
-          unit: batch.measurement || "unit",
-          reason: "Dashboard alert",
-          notes: "Auto-created from dashboard alert",
-          stockItemId: batch.stockItemId,
-          source: "dashboard-alert",
-          createdAt: serverTimestamp(),
-          createdBy: user?.name || user?.uid || "Unknown",
-          createdByUid: user?.uid || null,
-        });
-      }
-
-      setStockActionDrafts((prev) => ({ ...prev, [batch.id]: "" }));
-    } catch (error) {
-      console.error("Error adjusting stock batch:", error);
-      alert("Failed to update stock batch.");
-    }
+    });
+    setStockUseByDrafts((previous) => {
+      const next = { ...previous };
+      delete next[batchId];
+      return next;
+    });
   };
 
   const resetSite = () => {
@@ -1063,6 +796,13 @@ const SitePage = ({ user, onLogout }) => {
     setEquipment([]);
     setCleanLogs([]);
     setStockBatches([]);
+    setStockItems([]);
+    setGoodsInRecords([]);
+    setCustomReports([]);
+    setStockUseByDrafts({});
+    setOverviewMode("DAILY");
+    setPreferencesReady(false);
+    setPreferencesLoading(true);
     setOpeningComplete(false);
     setOpeningBypassed(false);
   };
@@ -1224,7 +964,10 @@ const SitePage = ({ user, onLogout }) => {
         icon: <FaExclamationTriangle size={17} />,
         color: "#f59e0b",
         shortcutTo: "stock",
-        helper: `${stockAlerts.length} issue${stockAlerts.length === 1 ? "" : "s"}`,
+        helper:
+          dataState.stock === "ready" && dataState.stockItems === "ready"
+            ? `${stockAlerts.length} batch date issue${stockAlerts.length === 1 ? "" : "s"}`
+            : "Stock records unavailable",
       },
       {
         label: "Failed Temps",
@@ -1232,7 +975,10 @@ const SitePage = ({ user, onLogout }) => {
         icon: <FaThermometerHalf size={17} />,
         color: "#dc2626",
         shortcutTo: "temp",
-        helper: `${todayCompliance.t.total - todayCompliance.t.pass} today`,
+        helper:
+          dataState.equipment === "ready"
+            ? `${failedTempAlerts.length} latest reading${failedTempAlerts.length === 1 ? "" : "s"} outside limits`
+            : "Temperature records unavailable",
       },
       {
         label: "Fridge Log Today",
@@ -1261,9 +1007,11 @@ const SitePage = ({ user, onLogout }) => {
     [
       sections,
       stockAlerts.length,
-      todayCompliance.t.total,
-      todayCompliance.t.pass,
+      failedTempAlerts.length,
       customReports,
+      dataState.stock,
+      dataState.stockItems,
+      dataState.equipment,
     ],
   );
 
@@ -1301,28 +1049,96 @@ const SitePage = ({ user, onLogout }) => {
     return savedKeys;
   }, [dashboardConfig, defaultDashboardSections]);
 
+  const coreDashboardSections = dashboardSections.filter((section) =>
+    sections.some(
+      (tool) => tool.key === section.key && tool.key !== "dashboard",
+    ),
+  );
+  const widgetSections = dashboardSections.filter(
+    (section) => !sections.some((tool) => tool.key === section.key),
+  );
+  const favouriteDashboardKeys = (() => {
+    const valid = new Set(coreDashboardSections.map((section) => section.key));
+    if (Array.isArray(dashboardConfig?.favouriteKeys))
+      return [...new Set(dashboardConfig.favouriteKeys)]
+        .filter((key) => valid.has(key) && enabledDashboardKeys.includes(key))
+        .slice(0, 6);
+    if (dashboardConfig?.order?.length)
+      return coreDashboardSections
+        .filter((section) => enabledDashboardKeys.includes(section.key))
+        .slice(0, 6)
+        .map((section) => section.key);
+    return [
+      "checklists",
+      "temp",
+      "goodsIn",
+      "stock",
+      "cleaning",
+      "reports",
+    ].filter((key) => valid.has(key) && enabledDashboardKeys.includes(key));
+  })();
+
   const saveDashboardConfig = async (nextConfig) => {
-    if (!dashboardConfigRef) return;
-
-    setDashboardConfig(nextConfig);
-
+    if (
+      !dashboardConfigRef ||
+      dashboardSaveInFlight.current ||
+      !preferencesReady
+    )
+      return;
+    dashboardSaveInFlight.current = true;
+    setDashboardSaving(true);
+    const previous = dashboardConfig;
+    const merged = { ...dashboardConfig, ...nextConfig };
+    setDashboardConfig(merged);
     try {
       await setDoc(
         dashboardConfigRef,
         {
-          ...nextConfig,
+          ...merged,
           site: selectedSite,
           userId: user?.uid || user?.email || user?.name || "default",
           updatedAt: new Date().toISOString(),
         },
         { merge: true },
       );
-      setDashboardError("");
+      if (preferenceVenue.current === selectedSite) setDashboardError("");
     } catch {
+      if (preferenceVenue.current !== selectedSite) return;
+      setDashboardConfig(previous);
       setDashboardError(
-        "Your dashboard changes couldn’t be saved. Please try again.",
+        "Your dashboard preferences couldn't be saved. The previous settings have been restored. Please try again.",
       );
+    } finally {
+      dashboardSaveInFlight.current = false;
+      setDashboardSaving(false);
     }
+  };
+  const toggleFavourite = async (key) => {
+    if (!coreDashboardSections.some((section) => section.key === key)) return;
+    const exists = favouriteDashboardKeys.includes(key);
+    if (!exists && favouriteDashboardKeys.length >= 6) {
+      setDashboardError(
+        "Choose up to six shortcuts. Remove a star before adding another tool.",
+      );
+      return;
+    }
+    await saveDashboardConfig({
+      order: dashboardSections.map((section) => section.key),
+      enabledKeys: exists
+        ? enabledDashboardKeys
+        : [...new Set([...enabledDashboardKeys, key])],
+      favouriteKeys: exists
+        ? favouriteDashboardKeys.filter((id) => id !== key)
+        : [...favouriteDashboardKeys, key],
+    });
+  };
+  const moveFavourite = async (key, direction) => {
+    const index = favouriteDashboardKeys.indexOf(key),
+      next = index + direction;
+    if (index < 0 || next < 0 || next >= favouriteDashboardKeys.length) return;
+    await saveDashboardConfig({
+      favouriteKeys: arrayMove(favouriteDashboardKeys, index, next),
+    });
   };
 
   const toggleWidget = async (key) => {
@@ -1397,16 +1213,22 @@ const SitePage = ({ user, onLogout }) => {
   useEffect(() => {
     if (!dashboardConfigId) return;
     let cancelled = false;
+    setPreferencesLoading(true);
+    setPreferencesReady(false);
+    setDashboardError("");
     getDoc(doc(db, "dashboardConfigs", dashboardConfigId))
       .then((snap) => {
         if (cancelled) return;
+        setPreferencesReady(true);
         if (!snap.exists()) {
           setDashboardConfig(null);
           return;
         }
         const saved = snap.data();
         const keys = dashboardKeysSignature.split("|");
-        const order = saved.order || [];
+        const order = Array.isArray(saved.order)
+          ? [...new Set(saved.order)]
+          : [];
         setDashboardConfig({
           ...saved,
           order: [
@@ -1421,16 +1243,31 @@ const SitePage = ({ user, onLogout }) => {
       .catch(() => {
         if (!cancelled)
           setDashboardError(
-            "Saved dashboard preferences couldn’t load. Showing your default tools.",
+            "Saved dashboard preferences could not load. Default tools are shown; retry before changing your shortcuts.",
           );
+      })
+      .finally(() => {
+        if (!cancelled) setPreferencesLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [dashboardConfigId, dashboardKeysSignature]);
+  }, [dashboardConfigId, dashboardKeysSignature, preferencesAttempt]);
 
-  const loading = Object.keys(dataState).length < 8;
-  const recordsError = Object.values(dataState).includes("error");
+  const requiredDashboardSources = [
+    "siteTemplates",
+    "templates",
+    "legacy",
+    "completed",
+    "equipment",
+    "cleaning",
+    "stock",
+    "stockItems",
+  ];
+  const loading = requiredDashboardSources.some((key) => !dataState[key]);
+  const recordsError = requiredDashboardSources.some(
+    (key) => dataState[key] === "error",
+  );
   const openingLoading =
     !dataState.completed ||
     !dataState.templates ||
@@ -1675,40 +1512,56 @@ const SitePage = ({ user, onLogout }) => {
                   overview={overview}
                   overviewMode={overviewMode}
                   setOverviewMode={setOverviewMode}
-                  compliance={todayCompliance}
+                  temperatureSummary={temperatureSummary}
                   failedTemps={failedTempAlerts}
+                  retainedStockBatches={stockSummary.retained}
+                  invalidStockBalances={stockSummary.invalidBalances}
+                  recentRecords={recentRecords}
+                  recentRecordsIncomplete={
+                    dataState.goodsIn === "error" || !dataState.goodsIn
+                  }
+                  tools={coreDashboardSections.map((section) => ({
+                    ...section,
+                    description: toolDescriptions[section.key],
+                  }))}
+                  favouriteKeys={favouriteDashboardKeys}
+                  toggleFavourite={toggleFavourite}
+                  moveFavourite={moveFavourite}
+                  preferencesLoading={preferencesLoading}
+                  preferencesReady={preferencesReady}
+                  preferencesSaving={dashboardSaving}
+                  preferencesError={dashboardError}
+                  retryPreferences={() =>
+                    setPreferencesAttempt((attempt) => attempt + 1)
+                  }
+                  widgetsError={dataState.reports === "error"}
+                  hasSavedReports={widgetSections.some(
+                    (section) =>
+                      section.type === "customReport" &&
+                      enabledDashboardKeys.includes(section.key) &&
+                      section.report?.previewData?.length > 0,
+                  )}
                   stockAlerts={stockAlerts}
-                  stockAlertLabel={stockAlertLabel}
                   stockUseByDrafts={stockUseByDrafts}
                   setStockUseByDrafts={setStockUseByDrafts}
-                  stockActionDrafts={stockActionDrafts}
-                  setStockActionDrafts={setStockActionDrafts}
                   updateUseBy={updateStockBatchUseBy}
-                  adjustStock={quickAdjustStockBatch}
-                  acknowledgeStock={acknowledgeStockRisk}
-                  daysUntil={daysUntil}
                   onOpen={openSection}
                   editDashboard={editDashboard}
                   setEditDashboard={setEditDashboard}
                   error={recordsError}
                   loading={loading}
                 >
-                  {dashboardError && (
-                    <p className="ss-message ss-message-error" role="alert">
-                      {dashboardError}
-                    </p>
-                  )}
                   <DndContext
                     sensors={sensors}
                     collisionDetection={closestCenter}
                     onDragEnd={handleDashboardDragEnd}
                   >
                     <SortableContext
-                      items={dashboardSections.map((section) => section.key)}
+                      items={widgetSections.map((section) => section.key)}
                       strategy={rectSortingStrategy}
                     >
                       <div className="ss-tools-grid">
-                        {dashboardSections
+                        {widgetSections
                           .filter(
                             (section) =>
                               editDashboard ||
@@ -1722,6 +1575,7 @@ const SitePage = ({ user, onLogout }) => {
                               sec={section}
                               openSection={openDashboardWidget}
                               editMode={editDashboard}
+                              disabled={dashboardSaving || !preferencesReady}
                               enabled={enabledDashboardKeys.includes(
                                 section.key,
                               )}
