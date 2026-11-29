@@ -1465,20 +1465,32 @@ const SitePage = ({ user, onLogout }) => {
                 />
               ) : activeSection === "reports" ? (
                 <Reports
+                  key={selectedSite}
                   goBack={() => setActiveSection(null)}
                   site={selectedSite}
                   user={user}
+                  onOpenHaccp={() => setActiveSection("haccpDashboard")}
+                  onOpenCcp={() => setActiveSection("ccp")}
                 />
               ) : activeSection === "ccp" ? (
                 <CCPSection
+                  key={selectedSite}
                   goBack={() => setActiveSection(null)}
                   site={selectedSite}
                   user={user}
+                  canManage={isManager}
+                  onOpenHaccp={() => setActiveSection("haccpDashboard")}
+                  onOpenReports={() => setActiveSection("reports")}
                 />
               ) : activeSection === "haccpDashboard" ? (
                 <HaccpDashboard
+                  key={selectedSite}
                   goBack={() => setActiveSection(null)}
                   site={selectedSite}
+                  user={user}
+                  canManage={isManager}
+                  onOpenCcp={() => setActiveSection("ccp")}
+                  onOpenReports={() => setActiveSection("reports")}
                 />
               ) : activeSection === "dishes" ? (
                 <DishesSection
