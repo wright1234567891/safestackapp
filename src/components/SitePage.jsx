@@ -404,6 +404,8 @@ const SitePage = ({ user, onLogout }) => {
   }, []);
   const [activeSection, setActiveSection] = useState(null);
   const [goodsInContext, setGoodsInContext] = useState(null);
+  const [checklistContext,setChecklistContext]=useState(null);
+  useEffect(()=>{if(checklistContext && !checklistContext.id && !["checklists","goodsIn"].includes(activeSection))setChecklistContext(null);},[activeSection,checklistContext]);
 
   const [templates, setTemplates] = useState([]);
   const [siteTemplates, setSiteTemplates] = useState([]);
@@ -1328,7 +1330,11 @@ const SitePage = ({ user, onLogout }) => {
             <div className={activeSection ? "ss-module" : "ss-dashboard-wrap"}>
               {activeSection === "checklists" ? (
                 <ChecklistSection
-                  goBack={() => setActiveSection(null)}
+                  goBack={() => {setActiveSection(checklistContext?.returnTo || null);setChecklistContext(null);}}
+                  initialChecklistId={checklistContext?.id || ""}
+                  initialChecklistSource={checklistContext?.source || ""}
+                  returnToHaccp={checklistContext?.returnTo==="haccpDashboard"}
+                  onInitialChecklistOpened={()=>setChecklistContext(old=>old?{...old,id:""}:null)}
 
                   site={selectedSite}
 
@@ -1491,6 +1497,7 @@ const SitePage = ({ user, onLogout }) => {
                   canManage={isManager}
                   onOpenCcp={() => setActiveSection("ccp")}
                   onOpenReports={() => setActiveSection("reports")}
+                  onOpenChecklists={ref=>{setChecklistContext({...ref,returnTo:"haccpDashboard"});setActiveSection("checklists");}}
                 />
               ) : activeSection === "dishes" ? (
                 <DishesSection

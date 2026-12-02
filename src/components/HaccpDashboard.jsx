@@ -29,6 +29,13 @@ import {
   validDay,
 } from "./haccpModel";
 import useHaccpData from "./useHaccpData";
+import { verificationDate } from "./haccpDates";
+import {
+  checklistEvidence,
+  sourceEligibility,
+  evidenceHistory,
+} from "./haccpEvidence";
+import { RoutineWorkPanel } from "./HaccpEvidenceSetup";
 import { Badge, Field, Header, Notice } from "./HaccpUi";
 
 const freshEntry = (user) => ({
@@ -37,7 +44,7 @@ const freshEntry = (user) => ({
   result: "",
   checkedAtLocal: new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
     .toISOString()
-    .slice(0, 16),
+    .slice(0, 19),
   observedValue: "",
   unit: "",
   notes: "",
@@ -63,6 +70,7 @@ export default function HaccpDashboard({
   canManage = isManager(user),
   onOpenCcp,
   onOpenReports,
+  onOpenChecklists,
 }) {
   const { data, loading, errors, cached, now } = useHaccpData(site);
   const [tab, setTab] = useState("overview"),
@@ -75,22 +83,15 @@ export default function HaccpDashboard({
   const [profileDraft, setProfileDraft] = useState(null);
   const busyRef = useRef(false);
   const rows = useMemo(() => controlRows(data, now), [data, now]);
-  const checks = useMemo(
-    () =>
-      array(data.haccpChecks)
-        .filter(
-          (c) => !["PLAN_PROFILE", "METHOD_REVISION"].includes(c.recordType),
-        )
-        .sort(
-          (a, b) =>
-            (recordDate(b)?.getTime() || 0) - (recordDate(a)?.getTime() || 0),
-        ),
-    [data.haccpChecks],
-  );
+  const checks = useMemo(() => evidenceHistory(data, rows), [data, rows]);
   const profile = latestProfile(data),
     active = rows.filter((r) => r.method.appliesToBusiness);
-  const actions = rows.flatMap((r) =>
-    r.issues.filter((i) => i.tone !== "info").map((i) => ({ ...i, row: r })),
+  const diaryMethods = rows.filter(
+    (r) =>
+      r.method.appliesToBusiness &&
+      r.method.evidenceMode === "DAILY_DIARY" &&
+      !r.monitoring.setup.length &&
+      !sourceEligibility(r.method, "DAILY_DIARY"),
   );
   const failures = checks.filter(
     (c) =>
@@ -109,6 +110,10 @@ export default function HaccpDashboard({
   const daily = checks.find(
     (c) =>
       c.recordType === "DAILY_DIARY" &&
+      (!diaryMethods.length ||
+        diaryMethods.every((r) =>
+          array(c.coveredMethods).some((m) => m.ccpId === r.id),
+        )) &&
       recordDate(c) &&
       dayKey(recordDate(c)) === dayKey(),
   );
@@ -137,8 +142,8 @@ export default function HaccpDashboard({
     if (blocked || busyRef.current) return;
     setError("");
     setMessage("");
-    const checkedAt = new Date(entry.checkedAtLocal),
-      type = entry.recordType;
+    let checkedAt = new Date(entry.checkedAtLocal);
+    const type = entry.recordType;
     let result = entry.result;
     if (!user || !entry.completedBy.trim())
       return setError("Record who completed this check.");
@@ -179,10 +184,12 @@ export default function HaccpDashboard({
           "Describe the evidence that confirms the corrective action worked.",
         );
       const failed = failures.find((c) => c.id === entry.resolvesCheckId);
-      if (!recordDate(failed) || checkedAt < recordDate(failed))
+      const verifiedAt = verificationDate(checkedAt, recordDate(failed));
+      if (!verifiedAt)
         return setError(
           "Verification must be dated on or after the failed check.",
         );
+      checkedAt = verifiedAt;
     }
     if (!["PASS", "FAIL"].includes(result))
       return setError("Record the outcome of the full check.");
@@ -236,7 +243,8 @@ export default function HaccpDashboard({
       const ref = doc(collection(db, "haccpChecks"));
       await runTransaction(db, async (tx) => {
         let method = null,
-          failed = null;
+          failed = null,
+          coveredMethods = [];
         if (selected && ["SAFE_METHOD", "EXTRA_CHECK"].includes(type)) {
           const snap = await tx.get(doc(db, "haccpPoints", selected.id));
           if (
@@ -254,19 +262,91 @@ export default function HaccpDashboard({
               "The control changed while you were recording this check. Reopen the check and use the updated procedure.",
             );
         }
-        if (type === "ACTION_VERIFICATION") {
-          const snap = await tx.get(
-            doc(db, "haccpChecks", entry.resolvesCheckId),
+        if (type === "DAILY_DIARY") {
+          const snapshots = await Promise.all(
+            diaryMethods.map((r) => tx.get(doc(db, "haccpPoints", r.id))),
           );
-          if (
-            !snap.exists() ||
-            snap.data().site !== site ||
-            snap.data().result !== "FAIL"
-          )
-            throw new Error(
-              "The failed check is not available for verification.",
+          coveredMethods = snapshots.map((snap, i) => {
+            if (
+              !snap.exists() ||
+              snap.data().site !== site ||
+              snap.data().archived ||
+              JSON.stringify(snapshotOf(snap.data())) !==
+                JSON.stringify(snapshotOf(diaryMethods[i].method))
+            )
+              throw new Error(
+                "The assigned daily methods changed. Reopen the daily sign-off before saving.",
+              );
+            return {
+              ccpId: diaryMethods[i].id,
+              methodName: snap.data().name,
+              methodRevision: snap.data().revision || null,
+              methodSnapshot: snapshotOf(snap.data()),
+            };
+          });
+        }
+        if (type === "ACTION_VERIFICATION") {
+          const candidate = failures.find(
+            (c) => c.id === entry.resolvesCheckId,
+          );
+          const source =
+            candidate?.sourceCollection === "completed"
+              ? "completed"
+              : "haccpChecks";
+          const snap = await tx.get(
+            doc(db, source, candidate?.sourceRecordId || entry.resolvesCheckId),
+          );
+          if (!snap.exists() || snap.data().site !== site)
+            throw new Error("The failed source record is no longer available.");
+          if (source === "completed") {
+            const ids = candidate.affectedControlIds || [candidate.ccpId];
+            const points = await Promise.all(
+              ids.map((id) => tx.get(doc(db, "haccpPoints", id))),
             );
-          failed = snap.data();
+            const assessed = points.map((point, i) => {
+              if (!point.exists() || point.data().site !== site)
+                throw new Error("A source control is no longer available.");
+              const stored = array(snap.data().haccpEvidence).find(
+                (e) => e.ccpId === ids[i],
+              );
+              return checklistEvidence(
+                {
+                  ...normaliseSafeMethod(
+                    stored?.methodSnapshot || point.data(),
+                  ),
+                  id: ids[i],
+                  site,
+                },
+                { ...snap.data(), id: snap.id },
+              );
+            });
+            if (!assessed.length || assessed.some((r) => r?.result !== "FAIL"))
+              throw new Error(
+                "A source outcome changed. Review the latest checklist evidence before verifying it.",
+              );
+            failed = {
+              ...snap.data(),
+              result: "FAIL",
+              ccpId: null,
+              methodName: candidate.methodName,
+            };
+          } else if (candidate?.recordType === "DIARY_EVIDENCE") {
+            const scope = array(snap.data().coveredMethods).find(
+              (m) => m.ccpId === candidate.ccpId,
+            );
+            if (scope)
+              failed = {
+                ...snap.data(),
+                ccpId: candidate.ccpId,
+                methodName: scope.methodName,
+              };
+          } else failed = snap.data();
+          const verifiedAt = verificationDate(checkedAt, recordDate(failed));
+          if (!failed || failed.result !== "FAIL" || !verifiedAt)
+            throw new Error(
+              "The source is no longer an eligible failed check for this verification.",
+            );
+          checkedAt = verifiedAt;
         }
         tx.set(ref, {
           site,
@@ -294,6 +374,27 @@ export default function HaccpDashboard({
           methodSnapshot: method ? snapshotOf(method) : null,
           methodRevision: method?.revision || null,
           fullProcedureChecked: entry.fullProcedureChecked,
+          affectedControlIds:
+            type === "ACTION_VERIFICATION"
+              ? failures.find((c) => c.id === entry.resolvesCheckId)
+                  ?.affectedControlIds ||
+                array(
+                  failures.find((c) => c.id === entry.resolvesCheckId)
+                    ?.coveredMethods,
+                ).map((m) => m.ccpId)
+              : null,
+          coveredMethods: type === "DAILY_DIARY" ? coveredMethods : null,
+          verificationSource:
+            type === "ACTION_VERIFICATION"
+              ? {
+                  collection:
+                    failures.find((c) => c.id === entry.resolvesCheckId)
+                      ?.sourceCollection || "haccpChecks",
+                  recordId:
+                    failures.find((c) => c.id === entry.resolvesCheckId)
+                      ?.sourceRecordId || entry.resolvesCheckId,
+                }
+              : null,
           createdAt: serverTimestamp(),
           createdBy: user?.uid || user?.id || null,
         });
@@ -464,75 +565,44 @@ export default function HaccpDashboard({
                   </small>
                 </button>
               </div>
-              <div className="hc-split">
-                <section className="hc-panel">
-                  <div className="hc-panel-head">
-                    <div>
-                      <p className="hc-eyebrow">Start here</p>
-                      <h2>Needs your attention</h2>
-                    </div>
-                    <Badge tone={actions.length ? "warn" : "neutral"}>
-                      {actions.length} items
-                    </Badge>
-                  </div>
-                  {!rows.length ? (
-                    <div className="hc-empty">
-                      <h3>Build your venue’s plan</h3>
-                      <p>
-                        Add controls in the CCP section, then record how they
-                        are monitored.
-                      </p>
-                      {onOpenCcp && (
-                        <button
-                          className="hc-button hc-primary"
-                          onClick={onOpenCcp}
-                        >
-                          Set up controls
-                        </button>
-                      )}
-                    </div>
-                  ) : actions.length ? (
-                    rows
-                      .filter((r) => r.issues.some((i) => i.tone !== "info"))
-                      .slice(0, 6)
-                      .map((r, i) => (
-                        <div className="hc-list-row" key={i}>
-                          <div>
-                            <h3>{r.method.name}</h3>
-                            <p>
-                              {r.issues
-                                .filter((i) => i.tone !== "info")
-                                .map((i) => i.text)
-                                .join(" · ")}
-                            </p>
-                          </div>
-                          <button
-                            className="hc-button"
-                            onClick={() => {
-                              setTab("controls");
-                              setSearch(r.method.name);
-                              setFilter("all");
-                            }}
-                          >
-                            Review
-                          </button>
-                        </div>
-                      ))
-                  ) : (
+              {canManage && (
+                <section className="hc-panel hc-manager-summary">
+                  <div>
+                    <h2>Manager setup and reviews</h2>
                     <p className="hc-muted">
-                      No current gaps detected in the available records. This is
-                      a documentation check; verify practice on site.
+                      {active.filter((r) => r.gaps.length).length} controls need
+                      plan details ·{" "}
+                      {
+                        active.filter((r) =>
+                          r.issues.some((i) => i.text === "Plan review due"),
+                        ).length
+                      }{" "}
+                      control reviews due. These are plan-management items, not
+                      separate daily staff tasks.
                     </p>
-                  )}
-                  {actions.length > 6 && (
-                    <button
-                      className="hc-button"
-                      onClick={() => setTab("controls")}
-                    >
-                      View all controls
+                  </div>
+                  {onOpenCcp && (
+                    <button className="hc-button" onClick={onOpenCcp}>
+                      Manage plan and evidence links
                     </button>
                   )}
                 </section>
+              )}
+              <div className="hc-split">
+                <RoutineWorkPanel
+                  rows={rows}
+                  onOpenChecklist={onOpenChecklists}
+                  onRecordDiary={() => {
+                    setEntry({
+                      ...freshEntry(user),
+                      recordType: "DAILY_DIARY",
+                    });
+                    setTab("evidence");
+                  }}
+                  onRecordCheck={startCheck}
+                  onManage={onOpenCcp}
+                  canManage={canManage}
+                />
                 <div>
                   <section className="hc-panel hc-hero">
                     <p className="hc-eyebrow">The daily routine</p>
@@ -547,7 +617,11 @@ export default function HaccpDashboard({
                         </p>
                       </div>
                       <Badge tone={daily?.result === "PASS" ? "good" : "warn"}>
-                        {daily ? daily.result : "Due"}
+                        {daily
+                          ? daily.result
+                          : diaryMethods.length
+                            ? "Pending"
+                            : "Available"}
                       </Badge>
                     </div>
                     <div className="hc-list-row">
@@ -650,11 +724,32 @@ export default function HaccpDashboard({
                       <button
                         className="hc-button"
                         disabled={!r.method.appliesToBusiness}
-                        onClick={() => startCheck(r.id)}
+                        onClick={() =>
+                          r.method.evidenceMode === "CHECKLIST"
+                            ? onOpenChecklists?.(r.method.monitoringChecklist)
+                            : r.method.evidenceMode === "DAILY_DIARY"
+                              ? (setEntry({
+                                  ...freshEntry(user),
+                                  recordType: "DAILY_DIARY",
+                                }),
+                                setTab("evidence"))
+                              : startCheck(r.id)
+                        }
                       >
-                        Record check
+                        {r.method.evidenceMode === "CHECKLIST"
+                          ? "Open checklist"
+                          : r.method.evidenceMode === "DAILY_DIARY"
+                            ? "Daily sign-off"
+                            : "Record check"}
                       </button>
                     </div>
+                    {r.monitoring.latest?.sourceRecordId && (
+                      <p className="hc-muted">
+                        Evidence from {r.monitoring.latest.sourceTitle} · record{" "}
+                        {r.monitoring.latest.sourceRecordId} ·{" "}
+                        {r.monitoring.latest.completedBy}
+                      </p>
+                    )}
                     {r.issues.length > 0 && (
                       <ul className="hc-issues">
                         {r.issues.map((i, n) => (
@@ -767,6 +862,7 @@ export default function HaccpDashboard({
                     <Field label="Checked at (your local time)">
                       <input
                         type="datetime-local"
+                        step="1"
                         required
                         value={entry.checkedAtLocal}
                         onChange={(e) => set("checkedAtLocal", e.target.value)}
@@ -875,6 +971,23 @@ export default function HaccpDashboard({
                           ))}
                         </select>
                       </Field>
+                    )}
+                    {entry.recordType === "DAILY_DIARY" && (
+                      <div className="hc-inset hc-wide">
+                        <h3>
+                          Methods covered by this sign-off (
+                          {diaryMethods.length})
+                        </h3>
+                        <p>
+                          {diaryMethods.length
+                            ? diaryMethods.map((r) => r.method.name).join(", ")
+                            : "No methods are assigned to daily sign-off. This entry will remain a general diary record."}
+                        </p>
+                        <p className="hc-muted">
+                          Confirm these methods were followed and supervised.
+                          Record exceptions and the action taken below.
+                        </p>
+                      </div>
                     )}
                     {entry.recordType === "DAILY_DIARY" && (
                       <>
@@ -1002,7 +1115,15 @@ export default function HaccpDashboard({
                     <details key={c.id}>
                       <summary>
                         <span className="hc-count">
-                          <Badge tone={c.result === "FAIL" ? "bad" : "good"}>
+                          <Badge
+                            tone={
+                              c.result === "FAIL"
+                                ? "bad"
+                                : c.result === "PASS"
+                                  ? "good"
+                                  : "neutral"
+                            }
+                          >
                             {c.result || "Unknown"}
                           </Badge>
                           {c.methodName ||
@@ -1013,6 +1134,34 @@ export default function HaccpDashboard({
                           </span>
                         </span>
                       </summary>
+                      {c.sourceRecordId && (
+                        <p className="hc-muted">
+                          Source: {c.sourceCollection}/{c.sourceRecordId}. This
+                          is the original checklist evidence, shown once.
+                        </p>
+                      )}
+                      {c.recordType === "DAILY_DIARY" &&
+                        !array(c.coveredMethods).length && (
+                          <p className="hc-muted">
+                            General diary entry: no individual method links were
+                            saved with this record.
+                          </p>
+                        )}
+                      {array(c.coveredMethods).length > 0 && (
+                        <p className="hc-muted">
+                          Covers:{" "}
+                          {c.coveredMethods.map((m) => m.methodName).join(", ")}
+                        </p>
+                      )}
+                      {array(c.observedQuestions).length > 0 && (
+                        <div className="hc-inset">
+                          {c.observedQuestions.map((q) => (
+                            <p key={q.id}>
+                              {q.text}: {q.answer} · {q.result}
+                            </p>
+                          ))}
+                        </div>
+                      )}
                       <div className="hc-detail-grid">
                         {[
                           ["Completed by", c.completedBy],

@@ -507,6 +507,38 @@
   grid-template-columns: 1fr 1fr;
   gap: 0 24px;
 }
+.hc-link-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  flex: 1;
+}
+.hc-link-choice small {
+  display: block;
+  color: #805713;
+}
+.hc-manager-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  align-items: center;
+}
+.hc-manager-summary h2 {
+  font-size: 17px;
+}
+.hc-manager-summary p {
+  margin-top: 8px;
+}
+.hc-manager-summary .hc-button {
+  flex-shrink: 0;
+}
+@media (max-width: 580px) {
+  .hc-manager-summary {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
 .hc-analytics > div {
   padding: 0 !important;
   max-width: none !important;

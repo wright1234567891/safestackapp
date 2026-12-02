@@ -24,6 +24,8 @@ import {
 } from "./haccpModel";
 import useHaccpData from "./useHaccpData";
 import HaccpControlForm from "./HaccpControlForm";
+import HaccpEvidenceSetup from "./HaccpEvidenceSetup";
+import { monitoringSetupIssues } from "./haccpEvidence";
 import { Badge, Header, Notice, Field } from "./HaccpUi";
 
 const payload = (source) =>
@@ -59,6 +61,7 @@ export default function CCPSection({
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
   const busyRef = useRef(false);
+  const [connectEvidence, setConnectEvidence] = useState(false);
   const all = useMemo(() => data.haccpPoints || [], [data.haccpPoints]),
     active = activeMethods(all),
     gaps = draft ? methodGaps(draft) : [];
@@ -241,6 +244,58 @@ export default function CCPSection({
       );
     });
   const blocked = busy || loading || !!errors.length || cached;
+  const connectMethods = (config, selectedMethods) =>
+    mutate(async () => {
+      for (const method of selectedMethods) {
+        const issues = monitoringSetupIssues({ ...method, ...config }, data);
+        if (issues.length) throw new Error(issues.join(" "));
+      }
+      const changes = selectedMethods.map((method) => ({
+        method,
+        ref: doc(db, "haccpPoints", method.id),
+        history: doc(collection(db, "haccpChecks")),
+      }));
+      await runTransaction(db, async (tx) => {
+        const snaps = await Promise.all(
+          changes.map((change) => tx.get(change.ref)),
+        );
+        changes.forEach((change, i) => {
+          if (
+            !snaps[i].exists() ||
+            snaps[i].data().site !== site ||
+            signature(snaps[i].data()) !== signature(change.method)
+          )
+            throw new Error(
+              "A selected control changed. Reload the controls before applying these connections.",
+            );
+        });
+        changes.forEach((change, i) => {
+          const before = snaps[i].data(),
+            next = { ...payload(before), ...config };
+          tx.update(change.ref, {
+            ...config,
+            revision: (before.revision || 0) + 1,
+            updatedAt: serverTimestamp(),
+            updatedBy: user?.uid || user?.id || null,
+          });
+          tx.set(change.history, {
+            site,
+            recordType: "METHOD_REVISION",
+            ccpId: change.method.id,
+            methodName: before.name,
+            action: "Evidence workflow connected",
+            methodSnapshot: next,
+            previousSnapshot: payload(before),
+            completedBy: user?.displayName || user?.name || "Unknown user",
+            createdAt: serverTimestamp(),
+          });
+        });
+      });
+      setConnectEvidence(false);
+      setMessage(
+        `${changes.length} method${changes.length===1?"":"s"} connected. Matching checklist answers now feed HACCP evidence without a second entry.`,
+      );
+    });
   return (
     <section className="hc-workspace" aria-label="Controls and CCPs">
       <Header
@@ -257,6 +312,15 @@ export default function CCPSection({
         {onOpenReports && (
           <button className="hc-button" onClick={onOpenReports}>
             <FaFilePdf /> Create report
+          </button>
+        )}
+        {canManage && !draft && (
+          <button
+            className="hc-button"
+            disabled={blocked}
+            onClick={() => setConnectEvidence((v) => !v)}
+          >
+            Connect routine evidence
           </button>
         )}
         {canManage && !draft && (
@@ -288,6 +352,15 @@ export default function CCPSection({
         <Notice>
           You can read the plan. A manager can add, edit or archive controls.
         </Notice>
+      )}
+      {connectEvidence && !draft && canManage && (
+        <HaccpEvidenceSetup
+          methods={all}
+          data={data}
+          busy={blocked}
+          onApply={connectMethods}
+          onCancel={() => setConnectEvidence(false)}
+        />
       )}
       {draft ? (
         <section className="hc-panel">

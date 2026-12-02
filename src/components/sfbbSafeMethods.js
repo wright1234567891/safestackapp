@@ -56,6 +56,10 @@ export const emptySafeMethod = () => ({
   monitoringMethod: "",
   monitoringFrequency: "Daily",
   monitoringResponsible: "",
+  evidenceMode: "MANUAL",
+  monitoringChecklist: null,
+  monitoringQuestions: [],
+  monitoringLinkStart: "",
   correctiveAction: "",
   preventionAction: "",
   verification: "",
@@ -743,6 +747,15 @@ export const normaliseSafeMethod = (source = {}) => {
         : [],
     dishIds: Array.isArray(source.dishIds) ? source.dishIds : [],
     safetyChecks: Array.isArray(source.safetyChecks) ? source.safetyChecks : [],
+    evidenceMode: source.evidenceMode || "MANUAL",
+    monitoringChecklist:
+      source.monitoringChecklist &&
+      typeof source.monitoringChecklist === "object"
+        ? source.monitoringChecklist
+        : null,
+    monitoringQuestions: Array.isArray(source.monitoringQuestions)
+      ? source.monitoringQuestions
+      : [],
   };
 };
 

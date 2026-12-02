@@ -1,5 +1,6 @@
 import React from "react";
 import { Field } from "./HaccpUi";
+import { EvidenceSourceFields } from "./HaccpEvidenceSetup";
 import {
   HAZARD_TYPES,
   MONITORING_FREQUENCIES,
@@ -322,6 +323,10 @@ export default function HaccpControlForm({ value, onChange, data }) {
             </Field>
           ))}
         </div>
+      </details>
+      <details open>
+        <summary>Where monitoring is recorded</summary>
+        <EvidenceSourceFields value={value} onChange={onChange} data={data} />
       </details>
       <details open>
         <summary>Completion and review</summary>

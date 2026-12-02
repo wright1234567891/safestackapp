@@ -17,6 +17,7 @@ import {
 import { db } from "../firebase";
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
+import { captureChecklistEvidence } from "./haccpEvidence";
 import {
   FiClipboard,
   FiCheck,
@@ -416,8 +417,14 @@ const ChecklistSection = ({
   onOpeningComplete,
   onOpenGoodsIn,
   preOpeningMode = false,
+  initialChecklistId = "",
+  initialChecklistSource = "",
+  onInitialChecklistOpened,
+  returnToHaccp = false,
 }) => {
   const [checklists, setChecklists] = useState([]);
+  const [definitionsBuilt,setDefinitionsBuilt]=useState(false);
+  const initialChecklistOpened = useRef("");
   const [templates, setTemplates] = useState([]);
   const [siteTemplates, setSiteTemplates] = useState([]);
   const [viewingTemplates, setViewingTemplates] = useState(false);
@@ -838,6 +845,7 @@ const ChecklistSection = ({
   };
 
   const loadDefinitions = async () => {
+    setDefinitionsBuilt(false);
     const [linksResult, templatesResult, legacyResult] =
       await Promise.allSettled([
         getDocs(query(siteTemplatesCollectionRef, where("site", "==", site))),
@@ -881,6 +889,7 @@ const ChecklistSection = ({
         ? buildChecklistsFromTemplates(siteTemplates, templates)
         : legacyChecklists,
     );
+    setDefinitionsBuilt(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [siteTemplates, templates, legacyChecklists, site]);
   useEffect(() => {
@@ -1103,7 +1112,7 @@ const ChecklistSection = ({
       setNotice(
         `${selectedChecklist.title} saved as a draft. Select Continue to pick up where you left off.`,
       );
-      if (preOpeningMode) goBack();
+      if (preOpeningMode || returnToHaccp) goBack();
       else resetView();
     }
   };
@@ -1632,7 +1641,7 @@ const ChecklistSection = ({
       </div>
       <div className="sc-heading-actions" style={{ marginTop: 16 }}>
         <Button onClick={saveAndExit} disabled={busy}>
-          Save and return
+          {returnToHaccp ? "Save and return to HACCP" : "Save and return"}
         </Button>
         {draftId && (
           <Button kind="danger" onClick={discardDraft} disabled={busy}>
@@ -2077,6 +2086,17 @@ const ChecklistSection = ({
   };
 
   useEffect(() => {
+    if(!initialChecklistId || preOpeningMode || dataLoading || !definitionsBuilt || dataError || selectedChecklist || initialChecklistOpened.current===`${site}:${initialChecklistSource}:${initialChecklistId}`)return;
+    const checklist=checklists.find(c=>c.id===initialChecklistId&&(c._source==="template"?"template":"checklist")===(initialChecklistSource || "checklist"));
+    initialChecklistOpened.current=`${site}:${initialChecklistSource}:${initialChecklistId}`;
+    if(checklist)openChecklist(checklist);
+    else setNotice("The linked checklist is no longer enabled at this venue. Ask a manager to review the evidence connection.");
+    onInitialChecklistOpened?.();
+    // The ref consumes the navigation request once; openChecklist is an event handler.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[initialChecklistId,initialChecklistSource,site,checklists,preOpeningMode,dataLoading,definitionsBuilt,dataError,selectedChecklist,onInitialChecklistOpened]);
+
+  useEffect(() => {
     if (
       !preOpeningMode ||
       selectedChecklist ||
@@ -2293,6 +2313,18 @@ const ChecklistSection = ({
           : {}),
       };
       const completedRef = doc(completedCollectionRef);
+      // Preserve the original answers and their manager-approved HACCP links together.
+      let haccpCaptureWarning="";
+      try {
+        const controls=await getDocs(query(collection(db,"haccpPoints"),where("site","==",site)));
+        const methods=controls.docs.map(d=>({...d.data(),id:d.id}));
+        entry.haccpEvidence=captureChecklistEvidence(methods,{...entry,id:completedRef.id},{...selectedChecklist,source:selectedChecklist._source==="template"?"template":"checklist"},now);
+        entry.haccpLinkCapture="captured";
+      } catch {
+        entry.haccpEvidence=null;
+        entry.haccpLinkCapture="unavailable";
+        haccpCaptureWarning="The checklist was saved, but HACCP link snapshots could not be captured. A manager should check HACCP source permissions.";
+      }
       const batch = writeBatch(db);
       batch.set(completedRef, entry);
       if (isOpeningChecklist)
@@ -2319,6 +2351,7 @@ const ChecklistSection = ({
         );
       if (draftId) batch.delete(doc(db, "checklistDrafts", draftId));
       await batch.commit();
+      if(haccpCaptureWarning)setNotice(haccpCaptureWarning);
       const saved = { id: completedRef.id, ...entry };
       setCompleted((rows) => [saved, ...rows]);
       setLastRecorded(saved);
@@ -3898,6 +3931,7 @@ const ChecklistSection = ({
             </span>
             <p className="sc-eyebrow">CHECKLIST RECORDED</p>
             <h2>{lastRecorded.title} complete.</h2>
+            {lastRecorded.haccpLinkCapture==="unavailable"&&<p className="sc-notice sc-warning" role="alert">The checklist was saved, but its HACCP link snapshots could not be captured. A manager should review the source permissions; your answers are retained.</p>}
             <p className="sc-muted">
               {lastRecorded.person} · {formatTimestamp(lastRecorded.createdAt)}
             </p>
@@ -3911,11 +3945,11 @@ const ChecklistSection = ({
               <Button
                 kind="primary"
                 onClick={() => {
-                  setLastRecorded(null);
-                  setListView("today");
+                  if(returnToHaccp)goBack();
+                  else {setLastRecorded(null);setListView("today");}
                 }}
               >
-                Back to today
+                {returnToHaccp ? "Return to HACCP" : "Back to today"}
                 <FiArrowRight />
               </Button>
               <Button

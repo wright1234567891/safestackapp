@@ -1,4 +1,12 @@
+import {
+  dateValue,
+  dayKey,
+  validDay,
+  recordDate,
+  formatDate,
+} from "./haccpDates.js";
 import { normaliseSafeMethod, getCompletion } from "./sfbbSafeMethods.js";
+import { linkedEvidence } from "./haccpEvidence.js";
 
 export const SOURCES = {
   haccpPoints: "Control register",
@@ -7,6 +15,7 @@ export const SOURCES = {
   stockItems: "Stock items",
   dishes: "Dishes and recipes",
   completed: "Completed checklists",
+  checklistDefinitions: "Available venue checklists",
   cleaningRecords: "Cleaning records",
   goodsIn: "Delivery bookings",
   goodsInLines: "Delivery lines",
@@ -57,71 +66,13 @@ export const number = (v) => {
     return null;
   return Number(v);
 };
-export function dateValue(v) {
-  if (!v) return null;
-  let d;
-  if (v instanceof Date) d = new Date(v);
-  else if (typeof v.toDate === "function") d = v.toDate();
-  else if (typeof v === "object" && typeof v.seconds === "number")
-    d = new Date(v.seconds * 1000);
-  else if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(v))
-    d = new Date(v);
-  return d && Number.isFinite(d.getTime()) ? d : null;
-}
-export const dayKey = (d = new Date()) =>
-  new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/London",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(d);
-export const validDay = (v) =>
-  /^\d{4}-\d{2}-\d{2}$/.test(v || "") &&
-  dateValue(v)?.toISOString().slice(0, 10) === v;
-export const formatDate = (v) =>
-  dateValue(v)?.toLocaleString("en-GB", {
-    timeZone: "Europe/London",
-    dateStyle: "medium",
-    timeStyle: "short",
-  }) || "Not recorded";
-export function recordDate(r = {}) {
-  // Preserve occurrence dates; createdAt is only a fallback when no occurrence date exists.
-  const stamp =
-    r.checkedAt ||
-    r.loggedAt ||
-    r.timestamp ||
-    (!r.deliveryDate &&
-    !r.completedOn &&
-    (r.temp !== undefined || r.value !== undefined)
-      ? r.createdAt
-      : null);
-  if (stamp) return dateValue(stamp);
-  const raw = r.deliveryDate || r.date || r.completedOn;
-  if (raw) {
-    if (typeof raw !== "string") return dateValue(raw);
-    const uk = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(raw);
-    const key = uk
-      ? `${uk[3]}-${uk[2].padStart(2, "0")}-${uk[1].padStart(2, "0")}`
-      : raw.slice(0, 10);
-    if (!validDay(key)) return null;
-    // Date-only values stay on that London calendar day, independent of browser timezone.
-    const time = /^([01]\d|2[0-3]):[0-5]\d/.test(r.time || "")
-      ? r.time.slice(0, 5)
-      : "12:00";
-    const candidate = new Date(`${key}T${time}:00Z`);
-    const offsetLabel = new Intl.DateTimeFormat("en-GB", {
-      timeZone: "Europe/London",
-      timeZoneName: "shortOffset",
-    })
-      .formatToParts(candidate)
-      .find((p) => p.type === "timeZoneName")?.value;
-    const adjusted = new Date(
-      candidate.getTime() - (offsetLabel === "GMT+1" ? 3600000 : 0),
-    );
-    return dayKey(adjusted) === key ? adjusted : null;
-  }
-  return dateValue(r.createdAt);
-}
+export {
+  dateValue,
+  dayKey,
+  validDay,
+  formatDate,
+  recordDate,
+} from "./haccpDates.js";
 export const activeMethods = (rows) => array(rows).filter((r) => !r.archived);
 export const isManager = (u) =>
   ["manager", "admin", "owner"].includes(String(u?.role || "").toLowerCase()) ||
@@ -205,7 +156,8 @@ export function controlRows(data, now = new Date()) {
     .map((raw) => {
       const m = normaliseSafeMethod(raw),
         gaps = methodGaps(m);
-      const checks = allChecks
+      const linked = linkedEvidence(m, data, now);
+      const checks = [...allChecks, ...linked.records]
         .filter((c) => c.ccpId === raw.id)
         .sort(
           (a, b) =>
@@ -215,6 +167,35 @@ export function controlRows(data, now = new Date()) {
         (c) => recordDate(c) && recordDate(c) <= now,
       );
       const latest = datedChecks[0];
+      const monitoringCandidate = datedChecks.find(
+        (c) =>
+          [
+            "SAFE_METHOD",
+            "EXTRA_CHECK",
+            "CHECKLIST_EVIDENCE",
+            "DIARY_EVIDENCE",
+          ].includes(c.recordType || "SAFE_METHOD") &&
+          c.monitoringScopeCurrent !== false,
+      );
+      const monitoring = ["PASS", "FAIL"].includes(monitoringCandidate?.result)
+        ? monitoringCandidate
+        : undefined;
+      const hours = frequencyHours[m.monitoringFrequency];
+      const monitoringMissing =
+        !monitoring && m.monitoringFrequency !== "When changed";
+      const monitoringOverdue = !!(
+        hours &&
+        monitoring &&
+        (now - recordDate(monitoring) > hours * 3600000 ||
+          (linked.mode !== "MANUAL" &&
+            m.monitoringFrequency === "Daily" &&
+            dayKey(recordDate(monitoring)) !== dayKey(now)))
+      );
+      const planReviewDue =
+        !validDay(m.reviewDueDate) || m.reviewDueDate < dayKey(now);
+      const uncertainMonitoringDates = checks.some(
+        (c) => !recordDate(c) || recordDate(c) > now,
+      );
       const links = m.equipmentIds.map((id) => {
         const equipment = array(data.equipment).find((e) => e.id === id);
         const records = array(equipment?.records)
@@ -243,6 +224,12 @@ export function controlRows(data, now = new Date()) {
             text: "Add a reason for excluding this control",
           });
       } else {
+        linked.setup.forEach((text) => issues.push({ tone: "warn", text }));
+        if (monitoringCandidate?.result === "UNKNOWN")
+          issues.push({
+            tone: "warn",
+            text: "Linked checklist answers are missing, changed or not applicable",
+          });
         if (gaps.length)
           issues.push({
             tone: "warn",
@@ -253,16 +240,25 @@ export function controlRows(data, now = new Date()) {
             tone: "bad",
             text: "A site safety question is answered No",
           });
-        if (!validDay(m.reviewDueDate) || m.reviewDueDate < dayKey(now))
+        if (planReviewDue)
           issues.push({ tone: "warn", text: "Plan review due" });
         // A subsequent pass does not close a failure: a separate verification record is required.
         const failures = checks.filter((c) => c.result === "FAIL");
         const unresolved = failures.filter(
           (f) =>
-            !checks.some(
+            ![
+              ...checks,
+              ...allChecks.filter(
+                (c) => c.recordType === "ACTION_VERIFICATION",
+              ),
+            ].some(
               (c) =>
                 c.recordType === "ACTION_VERIFICATION" &&
-                c.resolvesCheckId === f.id &&
+                (c.resolvesCheckId === f.id ||
+                  (f.sourceRecordId &&
+                    c.verificationSource?.collection === f.sourceCollection &&
+                    c.verificationSource?.recordId === f.sourceRecordId &&
+                    array(c.affectedControlIds).includes(f.ccpId))) &&
                 c.result === "PASS" &&
                 recordDate(c) &&
                 recordDate(f) &&
@@ -285,19 +281,9 @@ export function controlRows(data, now = new Date()) {
             tone: "bad",
             text: "A linked equipment reading is outside the numeric limit",
           });
-        const monitoring = datedChecks.find((c) =>
-          ["SAFE_METHOD", "EXTRA_CHECK"].includes(
-            c.recordType || "SAFE_METHOD",
-          ),
-        );
-        const hours = frequencyHours[m.monitoringFrequency];
-        if (!monitoring && m.monitoringFrequency !== "When changed")
+        if (monitoringMissing)
           issues.push({ tone: "warn", text: "No dated monitoring entry" });
-        else if (
-          hours &&
-          monitoring &&
-          now - recordDate(monitoring) > hours * 3600000
-        )
+        else if (monitoringOverdue)
           issues.push({ tone: "warn", text: "Monitoring entry overdue" });
         if (
           ["Per batch", "Per delivery", "Per service"].includes(
@@ -308,7 +294,7 @@ export function controlRows(data, now = new Date()) {
             tone: "info",
             text: "Confirm a check exists for every event",
           });
-        if (checks.some((c) => !recordDate(c) || recordDate(c) > now))
+        if (uncertainMonitoringDates)
           issues.push({
             tone: "warn",
             text: "Undated or future monitoring needs review",
@@ -325,6 +311,14 @@ export function controlRows(data, now = new Date()) {
         gaps,
         checks,
         latest,
+        linkedEvidence: linked.records,
+        monitoring: {
+          mode: linked.mode,
+          setup: linked.setup,
+          latest: monitoring,
+          needed:
+            monitoringMissing || monitoringOverdue || linked.setup.length > 0,
+        },
         links,
         issues,
         tone,
@@ -334,9 +328,25 @@ export function controlRows(data, now = new Date()) {
             : "Not applicable"
           : tone === "bad"
             ? "Action required"
-            : tone === "warn"
-              ? "Needs review"
-              : "Documented",
+            : gaps.length
+              ? "Plan incomplete"
+              : planReviewDue
+                ? "Plan review due"
+                : linked.setup.length
+                  ? "Connect evidence"
+                  : monitoringMissing
+                    ? linked.mode === "CHECKLIST"
+                      ? "Checklist pending"
+                      : linked.mode === "DAILY_DIARY"
+                        ? "Daily sign-off pending"
+                        : "Check not recorded"
+                    : monitoringOverdue
+                      ? "Check due"
+                      : uncertainMonitoringDates
+                        ? "Check date needs review"
+                        : tone === "warn"
+                          ? "Needs attention"
+                          : "Documented",
       };
     })
     .sort(
@@ -362,6 +372,8 @@ export const recordTypes = {
   DAILY_DIARY: "Daily diary",
   FOUR_WEEKLY_REVIEW: "4-week review",
   ACTION_VERIFICATION: "Action verification",
+  CHECKLIST_EVIDENCE: "Linked checklist evidence",
+  DIARY_EVIDENCE: "Linked daily sign-off",
   PLAN_PROFILE: "Plan profile",
   METHOD_REVISION: "Control revision",
 };
@@ -425,6 +437,8 @@ export function buildReport(data, states, options) {
   const issues = controls.flatMap((c) =>
     c.issues.map((i) => ({ control: c.method.name, ...i })),
   );
+  const missingCaptures=sections.flatMap(s=>s.rows).filter(r=>r.haccpLinkCapture==="unavailable");
+  if(missingCaptures.length)issues.push({control:"Evidence capture",tone:"warn",text:`${missingCaptures.length} checklist records were saved without captured HACCP link snapshots. Review their link history and source permissions.`});
   const allChecks = array(data.haccpChecks);
   const unresolved = allChecks.filter(
     (c) =>
@@ -493,6 +507,7 @@ export function buildReport(data, states, options) {
     future,
     availability,
     archived: array(data.haccpPoints).filter((m) => m.archived),
+    linkedEvidence: controls.flatMap((c) => c.linkedEvidence).filter(r=>{const d=recordDate(r);return d&&dayKey(d)>=options.from&&dayKey(d)<=options.to;}),
     revisions: array(data.haccpChecks).filter((c) =>
       ["PLAN_PROFILE", "METHOD_REVISION"].includes(c.recordType),
     ),

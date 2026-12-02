@@ -39,6 +39,27 @@ export function createFoodSafetyPdf(
   let y = 35,
     current = "Food hygiene report";
   const contents = [];
+  const versions = new Map();
+  const canonical = (value) =>
+    Array.isArray(value)
+      ? value.map(canonical)
+      : value && typeof value === "object"
+        ? Object.fromEntries(
+            Object.keys(value)
+              .sort()
+              .map((k) => [k, canonical(value[k])]),
+          )
+        : value;
+  const versionRef = (snapshot) => {
+    if (!snapshot) return "Not captured";
+    const key = JSON.stringify(canonical(snapshot));
+    if (!versions.has(key))
+      versions.set(key, {
+        id: `CV-${String(versions.size + 1).padStart(3, "0")}`,
+        snapshot,
+      });
+    return versions.get(key).id;
+  };
   const page = () => {
     pdf.addPage();
     y = 35;
@@ -309,6 +330,10 @@ export function createFoodSafetyPdf(
       ["monitoringMethod", "Monitoring method"],
       ["monitoringFrequency", "Frequency"],
       ["monitoringResponsible", "Responsibility"],
+      ["evidenceMode", "Evidence workflow"],
+      ["monitoringChecklist", "Linked checklist"],
+      ["monitoringQuestions", "Required checklist answers"],
+      ["monitoringLinkStart", "Evidence link applies from"],
       ["correctiveAction", "Immediate corrective action"],
       ["preventionAction", "Prevention"],
       ["verification", "Verification"],
@@ -351,6 +376,20 @@ export function createFoodSafetyPdf(
     }
   }
   section("5. Monitoring and supporting evidence");
+  sub("Linked routine evidence");
+  write(
+    "Checklist answers and scoped daily sign-offs are shown as links to their original records. They are not additional staff entries. Legacy checklists may be evaluated against the current manager-approved mapping; captured links retain the mapping used at completion. General diaries without named control coverage are not retrospectively assigned.",
+    { size: 9, color: muted },
+  );
+  table(
+    ["Control", "Source record", "Outcome / date"],
+    (report.linkedEvidence || []).map((r) => [
+      r.methodName,
+      `${r.sourceTitle}\n${r.sourceCollection}/${r.sourceRecordId}`,
+      `${r.result}\n${formatDate(recordDate(r))}\n${r.completedBy || "Not recorded"}`,
+    ]),
+    [55, 65, 54],
+  );
   table(
     ["Evidence section", "Entries in period"],
     report.sections.map((s) => [s.title, String(s.rows.length)]),
@@ -367,7 +406,36 @@ export function createFoodSafetyPdf(
       "certificateUrl",
     ]);
     const entries = Object.entries(record).filter(([k]) => !skip.has(k));
-    for (const [k, v] of entries) pair(humanise(k), v);
+    for (const [k, v] of entries) {
+      if (["methodSnapshot", "previousSnapshot"].includes(k) && v)
+        pair(
+          humanise(k),
+          `${versionRef(v)} - complete captured version in the control-version appendix`,
+        );
+      else if (k === "coveredMethods" && Array.isArray(v)) {
+        sub("Methods included in this sign-off");
+        table(
+          ["Method", "Revision", "Captured version"],
+          v.map((m) => [
+            m.methodName || m.ccpId,
+            m.methodRevision ?? "Not captured",
+            versionRef(m.methodSnapshot),
+          ]),
+          [108, 26, 40],
+        );
+      } else if (k === "haccpEvidence" && Array.isArray(v)) {
+        sub("Captured checklist connections");
+        table(
+          ["Method / question references", "Outcome", "Captured version"],
+          v.map((m) => [
+            `${m.methodName}\n${(m.sourceQuestionIds || []).join(", ")}`,
+            m.result,
+            versionRef(m.methodSnapshot),
+          ]),
+          [108, 26, 40],
+        );
+      } else pair(humanise(k), v);
+    }
     if (record.certificateUrl)
       pair(
         "Certificate",
@@ -440,6 +508,18 @@ export function createFoodSafetyPdf(
   for (const r of report.future) {
     sub(r.source);
     recordDetails(r.record);
+  }
+  if (versions.size) {
+    section("Captured control versions");
+    write(
+      "Each distinct saved control snapshot is printed once and referenced from the evidence entries. These are the versions captured by the app, not reconstructed historical approvals.",
+      { size: 9, color: muted },
+    );
+    for (const { id, snapshot } of versions.values()) {
+      sub(`${id}: ${snapshot.name || "Control"}`);
+      for (const [key, value] of Object.entries(snapshot))
+        pair(humanise(key), value);
+    }
   }
   section("7. Guidance and manager review");
   write(
