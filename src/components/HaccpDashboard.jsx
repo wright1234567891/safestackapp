@@ -9,7 +9,7 @@ import {
 } from "firebase/firestore";
 import { FaClipboardCheck, FaFilePdf, FaSlidersH } from "react-icons/fa";
 import { db } from "../firebase";
-import { emptySafeMethod, normaliseSafeMethod } from "./sfbbSafeMethods";
+import { normaliseSafeMethod } from "./sfbbSafeMethods";
 import {
   array,
   assessReading,
@@ -30,6 +30,10 @@ import {
 } from "./haccpModel";
 import useHaccpData from "./useHaccpData";
 import { verificationDate } from "./haccpDates";
+import {
+  controlPayload as snapshotOf,
+  controlSignature,
+} from "./haccpControlVersion";
 import {
   checklistEvidence,
   sourceEligibility,
@@ -58,11 +62,6 @@ const freshEntry = (user) => ({
   resolvesCheckId: "",
   fullProcedureChecked: false,
 });
-const snapshotOf = (m) =>
-  Object.fromEntries(
-    Object.keys(emptySafeMethod()).map((k) => [k, normaliseSafeMethod(m)[k]]),
-  );
-
 export default function HaccpDashboard({
   site,
   goBack,
@@ -254,10 +253,7 @@ export default function HaccpDashboard({
           )
             throw new Error("The selected control is no longer available.");
           method = snap.data();
-          if (
-            JSON.stringify(snapshotOf(method)) !==
-            JSON.stringify(snapshotOf(selected.method))
-          )
+          if (controlSignature(method) !== controlSignature(selected.method))
             throw new Error(
               "The control changed while you were recording this check. Reopen the check and use the updated procedure.",
             );
@@ -271,8 +267,8 @@ export default function HaccpDashboard({
               !snap.exists() ||
               snap.data().site !== site ||
               snap.data().archived ||
-              JSON.stringify(snapshotOf(snap.data())) !==
-                JSON.stringify(snapshotOf(diaryMethods[i].method))
+              controlSignature(snap.data()) !==
+                controlSignature(diaryMethods[i].method)
             )
               throw new Error(
                 "The assigned daily methods changed. Reopen the daily sign-off before saving.",

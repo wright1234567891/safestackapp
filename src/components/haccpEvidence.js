@@ -1,5 +1,6 @@
 import { recordDate, dayKey, validDay } from "./haccpDates.js";
 import { emptySafeMethod, normaliseSafeMethod } from "./sfbbSafeMethods.js";
+import { stableStringify } from "./haccpControlVersion.js";
 
 const list = (v) => (Array.isArray(v) ? v : []);
 const text = (v) =>
@@ -218,7 +219,7 @@ export function checklistEvidence(method, record) {
   };
 }
 const linkSignature = (m) =>
-  JSON.stringify({
+  stableStringify({
     mode: m.evidenceMode || "MANUAL",
     checklist: m.monitoringChecklist,
     questions: m.monitoringQuestions,

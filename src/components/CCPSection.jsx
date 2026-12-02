@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   collection,
   doc,
@@ -26,21 +26,12 @@ import useHaccpData from "./useHaccpData";
 import HaccpControlForm from "./HaccpControlForm";
 import HaccpEvidenceSetup from "./HaccpEvidenceSetup";
 import { monitoringSetupIssues } from "./haccpEvidence";
+import haccpSaveError from "./haccpSaveError";
+import {
+  controlPayload as payload,
+  controlSignature as signature,
+} from "./haccpControlVersion";
 import { Badge, Header, Notice, Field } from "./HaccpUi";
-
-const payload = (source) =>
-  Object.fromEntries(
-    Object.keys(emptySafeMethod()).map((key) => [
-      key,
-      normaliseSafeMethod(source)[key],
-    ]),
-  );
-const signature = (source) =>
-  JSON.stringify({
-    ...payload(source),
-    archived: !!source.archived,
-    revision: source.revision || 0,
-  });
 
 export default function CCPSection({
   site,
@@ -62,6 +53,15 @@ export default function CCPSection({
     [message, setMessage] = useState("");
   const busyRef = useRef(false);
   const [connectEvidence, setConnectEvidence] = useState(false);
+  const [saveWaiting, setSaveWaiting] = useState(false);
+  useEffect(() => {
+    if (!busy) {
+      setSaveWaiting(false);
+      return;
+    }
+    const timer = setTimeout(() => setSaveWaiting(true), 15000);
+    return () => clearTimeout(timer);
+  }, [busy]);
   const all = useMemo(() => data.haccpPoints || [], [data.haccpPoints]),
     active = activeMethods(all),
     gaps = draft ? methodGaps(draft) : [];
@@ -95,7 +95,7 @@ export default function CCPSection({
     try {
       await task();
     } catch (e) {
-      setError(e.message || "The change could not be saved. Please retry.");
+      setError(haccpSaveError(e));
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -260,13 +260,17 @@ export default function CCPSection({
           changes.map((change) => tx.get(change.ref)),
         );
         changes.forEach((change, i) => {
-          if (
-            !snaps[i].exists() ||
-            snaps[i].data().site !== site ||
-            signature(snaps[i].data()) !== signature(change.method)
-          )
+          if (!snaps[i].exists())
             throw new Error(
-              "A selected control changed. Reload the controls before applying these connections.",
+              `${change.method.name || "A selected control"} is no longer available. Reopen the controls before connecting evidence.`,
+            );
+          if (snaps[i].data().site !== site)
+            throw new Error(
+              `${change.method.name || "A selected control"} is not assigned to this venue. Reopen the venue's controls before connecting evidence.`,
+            );
+          if (signature(snaps[i].data()) !== signature(change.method))
+            throw new Error(
+              `${change.method.name || "A selected control"} changed while these connections were open. Reopen its latest version before connecting evidence.`,
             );
         });
         changes.forEach((change, i) => {
@@ -293,7 +297,7 @@ export default function CCPSection({
       });
       setConnectEvidence(false);
       setMessage(
-        `${changes.length} method${changes.length===1?"":"s"} connected. Matching checklist answers now feed HACCP evidence without a second entry.`,
+        `${changes.length} method${changes.length === 1 ? "" : "s"} connected. Matching checklist answers now feed HACCP evidence without a second entry.`,
       );
     });
   return (
@@ -333,7 +337,7 @@ export default function CCPSection({
           </button>
         )}
       </Header>
-      <Notice tone="bad">{error}</Notice>
+      <Notice tone="bad">{connectEvidence && !draft ? "" : error}</Notice>
       <Notice tone="good">{message}</Notice>
       {!!errors.length && (
         <Notice tone="bad">
@@ -358,6 +362,18 @@ export default function CCPSection({
           methods={all}
           data={data}
           busy={blocked}
+          saving={busy}
+          waiting={saveWaiting}
+          error={error}
+          blockedReason={
+            errors.length
+              ? "Some venue data could not be loaded. Reconnect and reload the controls before saving."
+              : cached
+                ? "Waiting for Firebase to confirm the latest venue data. Saving is paused."
+                : loading
+                  ? "Loading venue data before saving."
+                  : ""
+          }
           onApply={connectMethods}
           onCancel={() => setConnectEvidence(false)}
         />

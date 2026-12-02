@@ -181,6 +181,10 @@ export default function HaccpEvidenceSetup({
   methods,
   data,
   busy,
+  saving = false,
+  waiting = false,
+  error = "",
+  blockedReason = "",
   onApply,
   onCancel,
 }) {
@@ -245,13 +249,22 @@ export default function HaccpEvidenceSetup({
         {available.length - eligible.length} other controls retain their own
         monitoring because of their limits, type or frequency.
       </p>
+      <Notice tone="bad">{error}</Notice>
+      {!error && saving && (
+        <Notice tone={waiting ? "warn" : "info"}>
+          {waiting
+            ? "Still waiting for Firebase to confirm the save. No success has been confirmed. Keep this page open; another save is blocked while this request is pending."
+            : "Saving evidence connections. Waiting for Firebase confirmation…"}
+        </Notice>
+      )}
+      {!error && !saving && <Notice tone="warn">{blockedReason}</Notice>}
       <div className="hc-actions" style={{ marginTop: 20 }}>
         <button
           className="hc-button hc-primary"
           disabled={busy || !selected.length}
           onClick={() => onApply(config, selected)}
         >
-          Save evidence connections
+          {saving ? "Saving connections…" : "Save evidence connections"}
         </button>
         <button className="hc-button" disabled={busy} onClick={onCancel}>
           Cancel
@@ -283,7 +296,7 @@ export function RoutineWorkPanel({
           </p>
         </div>
         <Badge tone={work.length ? "warn" : "neutral"}>
-          {work.length} workflow{work.length===1?"":"s"}
+          {work.length} workflow{work.length === 1 ? "" : "s"}
         </Badge>
       </div>
       {work.length ? (
@@ -323,7 +336,10 @@ export function RoutineWorkPanel({
       )}
       {setup && (
         <div className="hc-inset">
-          <h3>Manager setup · {setup.controls.length} method{setup.controls.length===1?"":"s"}</h3>
+          <h3>
+            Manager setup · {setup.controls.length} method
+            {setup.controls.length === 1 ? "" : "s"}
+          </h3>
           <p>
             These methods need a completed plan or an evidence connection. They
             are setup work, rather than {setup.controls.length} separate daily
