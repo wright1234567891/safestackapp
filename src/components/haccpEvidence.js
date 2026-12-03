@@ -1,5 +1,10 @@
 import { recordDate, dayKey, validDay } from "./haccpDates.js";
 import { emptySafeMethod, normaliseSafeMethod } from "./sfbbSafeMethods.js";
+import {
+  processEvidence,
+  processSetupIssues,
+  processName,
+} from "./cookingModel.js";
 import { stableStringify } from "./haccpControlVersion.js";
 
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -12,6 +17,7 @@ const hasNumber = (v) =>
   v !== null && v !== undefined && text(v) !== "" && Number.isFinite(Number(v));
 export const evidenceModes = {
   MANUAL: "Dedicated control check",
+  PROCESS_LOG: "Cooking & cooling log",
   CHECKLIST: "Linked checklist answers",
   DAILY_DIARY: "Daily safe-methods sign-off",
 };
@@ -59,7 +65,7 @@ export function effectiveChecklists(data, site) {
     .filter(Boolean);
 }
 export function sourceEligibility(method, mode) {
-  if (mode === "MANUAL") return "";
+  if (mode === "MANUAL" || mode === "PROCESS_LOG") return "";
   if (
     method.isCCP ||
     method.controlType === "CCP" ||
@@ -93,6 +99,7 @@ export function monitoringSetupIssues(method, data) {
   const eligibility = sourceEligibility(method, mode);
   if (eligibility) issues.push(eligibility);
   if (mode === "MANUAL") return issues;
+  if (mode === "PROCESS_LOG") issues.push(...processSetupIssues(method));
   if (!validDay(method.monitoringLinkStart))
     issues.push("Set the date from which this evidence link applies.");
   else if (method.monitoringLinkStart > dayKey())
@@ -349,6 +356,16 @@ export function linkedEvidence(method, data, now) {
         ];
       }),
   );
+  records.push(
+    ...list(data.haccpChecks)
+      .filter(eligible)
+      .map((r) => processEvidence(method, r))
+      .filter(Boolean)
+      .map((e) => ({
+        ...e,
+        monitoringScopeCurrent: e.monitoringScopeCurrent && !setup.length,
+      })),
+  );
   return { mode, setup, records };
 }
 export function routineGroups(rows) {
@@ -363,29 +380,36 @@ export function routineGroups(rows) {
       (mode === "MANUAL" && !sourceEligibility(m, "CHECKLIST"));
     const key = setup
       ? "setup"
-      : mode === "CHECKLIST"
-        ? `checklist:${m.monitoringChecklist.source}:${m.monitoringChecklist.id}`
-        : mode === "DAILY_DIARY"
-          ? "diary"
-          : `manual:${row.id}`;
+      : mode === "PROCESS_LOG"
+        ? `process:${m.monitoringProcessType}`
+        : mode === "CHECKLIST"
+          ? `checklist:${m.monitoringChecklist.source}:${m.monitoringChecklist.id}`
+          : mode === "DAILY_DIARY"
+            ? "diary"
+            : `manual:${row.id}`;
     if (!groups.has(key))
       groups.set(key, {
         key,
         kind: setup
           ? "setup"
-          : mode === "CHECKLIST"
-            ? "checklist"
-            : mode === "DAILY_DIARY"
-              ? "diary"
-              : "manual",
+          : mode === "PROCESS_LOG"
+            ? "process"
+            : mode === "CHECKLIST"
+              ? "checklist"
+              : mode === "DAILY_DIARY"
+                ? "diary"
+                : "manual",
         title: setup
           ? "Connect routine evidence"
-          : mode === "CHECKLIST"
-            ? m.monitoringChecklist.title
-            : mode === "DAILY_DIARY"
-              ? "Daily safe-methods sign-off"
-              : m.name,
+          : mode === "PROCESS_LOG"
+            ? processName(m.monitoringProcessType)
+            : mode === "CHECKLIST"
+              ? m.monitoringChecklist.title
+              : mode === "DAILY_DIARY"
+                ? "Daily safe-methods sign-off"
+                : m.name,
         checklist: m.monitoringChecklist,
+        processType: m.monitoringProcessType,
         controls: [],
         methodId: row.id,
       });

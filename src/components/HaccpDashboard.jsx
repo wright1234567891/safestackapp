@@ -70,6 +70,7 @@ export default function HaccpDashboard({
   onOpenCcp,
   onOpenReports,
   onOpenChecklists,
+  onOpenCooking,
 }) {
   const { data, loading, errors, cached, now } = useHaccpData(site);
   const [tab, setTab] = useState("overview"),
@@ -588,6 +589,7 @@ export default function HaccpDashboard({
                 <RoutineWorkPanel
                   rows={rows}
                   onOpenChecklist={onOpenChecklists}
+                  onOpenCooking={onOpenCooking}
                   onRecordDiary={() => {
                     setEntry({
                       ...freshEntry(user),
@@ -721,22 +723,26 @@ export default function HaccpDashboard({
                         className="hc-button"
                         disabled={!r.method.appliesToBusiness}
                         onClick={() =>
-                          r.method.evidenceMode === "CHECKLIST"
-                            ? onOpenChecklists?.(r.method.monitoringChecklist)
-                            : r.method.evidenceMode === "DAILY_DIARY"
-                              ? (setEntry({
-                                  ...freshEntry(user),
-                                  recordType: "DAILY_DIARY",
-                                }),
-                                setTab("evidence"))
-                              : startCheck(r.id)
+                          r.method.evidenceMode === "PROCESS_LOG"
+                            ? onOpenCooking?.(r.method.monitoringProcessType)
+                            : r.method.evidenceMode === "CHECKLIST"
+                              ? onOpenChecklists?.(r.method.monitoringChecklist)
+                              : r.method.evidenceMode === "DAILY_DIARY"
+                                ? (setEntry({
+                                    ...freshEntry(user),
+                                    recordType: "DAILY_DIARY",
+                                  }),
+                                  setTab("evidence"))
+                                : startCheck(r.id)
                         }
                       >
-                        {r.method.evidenceMode === "CHECKLIST"
-                          ? "Open checklist"
-                          : r.method.evidenceMode === "DAILY_DIARY"
-                            ? "Daily sign-off"
-                            : "Record check"}
+                        {r.method.evidenceMode === "PROCESS_LOG"
+                          ? "Open cooking log"
+                          : r.method.evidenceMode === "CHECKLIST"
+                            ? "Open checklist"
+                            : r.method.evidenceMode === "DAILY_DIARY"
+                              ? "Daily sign-off"
+                              : "Record check"}
                       </button>
                     </div>
                     {r.monitoring.latest?.sourceRecordId && (

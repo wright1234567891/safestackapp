@@ -1,4 +1,6 @@
 import { jsPDF } from "jspdf";
+import { processName, PACKING_CHECKS } from "./cookingModel.js";
+import { dateValue } from "./haccpDates.js";
 import {
   describeValue,
   formatDate,
@@ -376,9 +378,9 @@ export function createFoodSafetyPdf(
     }
   }
   section("5. Monitoring and supporting evidence");
-  sub("Linked routine evidence");
+  sub("Linked routine and process evidence");
   write(
-    "Checklist answers and scoped daily sign-offs are shown as links to their original records. They are not additional staff entries. Legacy checklists may be evaluated against the current manager-approved mapping; captured links retain the mapping used at completion. General diaries without named control coverage are not retrospectively assigned.",
+    "Checklist answers, cooking and cooling batch checks, packing checks and scoped daily sign-offs are shown as links to their original records. They are not additional staff entries. Legacy checklists may be evaluated against the current manager-approved mapping; captured links retain the mapping used at completion. General diaries without named control coverage are not retrospectively assigned.",
     { size: 9, color: muted },
   );
   table(
@@ -395,7 +397,109 @@ export function createFoodSafetyPdf(
     report.sections.map((s) => [s.title, String(s.rows.length)]),
     [140, 34],
   );
+  function processRecordDetails(record) {
+    const stage =
+      record.processType === "COOLING"
+        ? record.processStage === "START"
+          ? "Cooling start"
+          : "Cooling finish"
+        : processName(record.processType);
+    const outcome =
+      record.result === "PASS"
+        ? "Within captured site criteria"
+        : record.result === "FAIL"
+          ? "Action required"
+          : record.result === "UNKNOWN"
+            ? "Needs review"
+            : record.result === "PENDING"
+              ? record.processState === "COMPLETE"
+                ? "Cooling start; finish recorded separately"
+                : "Cooling in progress"
+              : "Recorded; no HACCP control connected";
+    const rows = [
+      ["Food / product", record.product],
+      ["Batch reference", record.batchRef],
+      ["Process / stage", stage],
+      ["Equipment", record.equipmentName],
+      ["Checked at", formatDate(record.checkedAt)],
+      [
+        "Food temperature",
+        record.observedValue !== ""
+          ? `${record.observedValue} ${record.unit}`
+          : "Not recorded",
+      ],
+      ["Recorded by", record.completedBy],
+      ["Outcome", outcome],
+    ];
+    if (record.holdSeconds !== "" && record.holdSeconds != null)
+      rows.push(["Hold time", `${record.holdSeconds} seconds`]);
+    if (record.startedAt) {
+      rows.push([
+        "Cooling started",
+        `${record.startTemperature} deg C at ${formatDate(record.startedAt)}`,
+      ]);
+      if (record.processStage === "FINISH")
+        rows.push([
+          "Elapsed cooling time",
+          `${Math.round((recordDate(record) - dateValue(record.startedAt)) / 6000) / 10} minutes`,
+        ]);
+    }
+    if (record.useBy) rows.push(["Use-by date", record.useBy]);
+    rows.push(
+      ["Source reference", record.id],
+      ["Recorded at", formatDate(record.createdAt)],
+    );
+    table(["Field", "Recorded evidence"], rows, [47, 127]);
+    if (record.packingChecks) {
+      sub("Packing and label checks");
+      table(
+        ["Check", "Recorded answer"],
+        Object.entries(PACKING_CHECKS).map(([key, label]) => [
+          label,
+          record.packingChecks[key] === true
+            ? "Yes"
+            : record.packingChecks[key] === false
+              ? "No"
+              : "Not recorded",
+        ]),
+        [139, 35],
+      );
+    }
+    if (record.notes) pair("Observations", record.notes);
+    if (record.correctiveActionTaken)
+      pair("Corrective action taken", record.correctiveActionTaken);
+    if (record.foodDisposition)
+      pair("Food disposition", record.foodDisposition);
+    if (record.fullProcedureChecked !== null)
+      pair(
+        "Full site procedure checked",
+        record.fullProcedureChecked === true ? "Yes" : "No",
+      );
+    if (record.startRecordId)
+      pair("Original cooling start reference", record.startRecordId);
+    if (record.completedByRecordId)
+      pair("Cooling finish reference", record.completedByRecordId);
+    sub("HACCP controls covered by this record");
+    if (record.coveredMethods?.length)
+      table(
+        ["Control", "Outcome / assessment", "Captured version"],
+        record.coveredMethods.map((m) => [
+          m.methodName || m.ccpId,
+          `${m.result}\n${m.reason}`,
+          versionRef(m.methodSnapshot),
+        ]),
+        [48, 92, 34],
+      );
+    else
+      write(
+        "No HACCP control was connected when this record was saved. It remains an original process record.",
+        { size: 9, color: muted },
+      );
+  }
+
   function recordDetails(record) {
+    if (record.recordType === "PROCESS_CHECK")
+      return processRecordDetails(record);
     const skip = new Set([
       "site",
       "createdBy",
@@ -413,15 +517,17 @@ export function createFoodSafetyPdf(
           `${versionRef(v)} - complete captured version in the control-version appendix`,
         );
       else if (k === "coveredMethods" && Array.isArray(v)) {
-        sub("Methods included in this sign-off");
+        sub("Methods covered by this original record");
         table(
-          ["Method", "Revision", "Captured version"],
+          ["Method", "Revision", "Outcome", "Assessment", "Captured version"],
           v.map((m) => [
             m.methodName || m.ccpId,
             m.methodRevision ?? "Not captured",
+            m.result || record.result || "Not recorded",
+            m.reason || "See the original record",
             versionRef(m.methodSnapshot),
           ]),
-          [108, 26, 40],
+          [42, 18, 22, 58, 34],
         );
       } else if (k === "haccpEvidence" && Array.isArray(v)) {
         sub("Captured checklist connections");
@@ -456,6 +562,7 @@ export function createFoodSafetyPdf(
           { color: muted },
         );
       s.rows.forEach((r, i) => {
+        if (r.recordType === "PROCESS_CHECK" && y > 225) page();
         sub(
           `${i + 1}. ${r.methodName || r.equipmentName || r.supplier || r.title || r.course || recordTypes[r.recordType] || "Record"}`,
         );

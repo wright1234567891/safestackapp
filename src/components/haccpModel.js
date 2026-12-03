@@ -174,12 +174,27 @@ export function controlRows(data, now = new Date()) {
             "EXTRA_CHECK",
             "CHECKLIST_EVIDENCE",
             "DIARY_EVIDENCE",
+            "PROCESS_EVIDENCE",
           ].includes(c.recordType || "SAFE_METHOD") &&
           c.monitoringScopeCurrent !== false,
       );
       const monitoring = ["PASS", "FAIL"].includes(monitoringCandidate?.result)
         ? monitoringCandidate
         : undefined;
+      const openProcesses = linked.records.filter(
+        (c) =>
+          c.recordType === "PROCESS_EVIDENCE" &&
+          c.processStage === "START" &&
+          c.processState === "OPEN",
+      );
+      const overdueCooling = openProcesses.some((c) => {
+        const minutes = number(c.methodSnapshot?.processTimeLimitMinutes);
+        return (
+          minutes !== null &&
+          minutes > 0 &&
+          now - recordDate(c) > minutes * 60000
+        );
+      });
       const hours = frequencyHours[m.monitoringFrequency];
       const monitoringMissing =
         !monitoring && m.monitoringFrequency !== "When changed";
@@ -198,7 +213,9 @@ export function controlRows(data, now = new Date()) {
       );
       const links = m.equipmentIds.map((id) => {
         const equipment = array(data.equipment).find((e) => e.id === id);
-        const records = array(equipment?.records)
+        const records = (
+          linked.mode === "PROCESS_LOG" ? [] : array(equipment?.records)
+        )
           .filter((r) => recordDate(r) && recordDate(r) <= now)
           .sort((a, b) => recordDate(b) - recordDate(a));
         const record = records[0];
@@ -206,14 +223,21 @@ export function controlRows(data, now = new Date()) {
           id,
           equipment,
           record,
-          assessment: assessReading(
-            m,
-            record?.temp ?? record?.temperature ?? record?.value,
-            record?.unit ||
-              (record?.temp !== undefined || record?.temperature !== undefined
-                ? "°C"
-                : ""),
-          ),
+          assessment:
+            linked.mode === "PROCESS_LOG"
+              ? {
+                  kind: "unknown",
+                  text: "Use the named batch or event evidence; general equipment readings do not replace a process check.",
+                }
+              : assessReading(
+                  m,
+                  record?.temp ?? record?.temperature ?? record?.value,
+                  record?.unit ||
+                    (record?.temp !== undefined ||
+                    record?.temperature !== undefined
+                      ? "°C"
+                      : ""),
+                ),
         };
       });
       const issues = [];
@@ -224,11 +248,21 @@ export function controlRows(data, now = new Date()) {
             text: "Add a reason for excluding this control",
           });
       } else {
+        if (openProcesses.length)
+          issues.push({
+            tone: "warn",
+            text: overdueCooling
+              ? "A cooling finish has not been recorded within the captured site time limit. Check the batch and record the actual finish or corrective action."
+              : `${openProcesses.length} cooling batch${openProcesses.length === 1 ? "" : "es"} still in progress`,
+          });
         linked.setup.forEach((text) => issues.push({ tone: "warn", text }));
         if (monitoringCandidate?.result === "UNKNOWN")
           issues.push({
             tone: "warn",
-            text: "Linked checklist answers are missing, changed or not applicable",
+            text:
+              linked.mode === "PROCESS_LOG"
+                ? "The process record does not demonstrate all required measurements or procedure criteria"
+                : "Linked checklist answers are missing, changed or not applicable",
           });
         if (gaps.length)
           issues.push({
@@ -317,7 +351,10 @@ export function controlRows(data, now = new Date()) {
           setup: linked.setup,
           latest: monitoring,
           needed:
-            monitoringMissing || monitoringOverdue || linked.setup.length > 0,
+            monitoringMissing ||
+            monitoringOverdue ||
+            linked.setup.length > 0 ||
+            openProcesses.length > 0,
         },
         links,
         issues,
@@ -334,19 +371,28 @@ export function controlRows(data, now = new Date()) {
                 ? "Plan review due"
                 : linked.setup.length
                   ? "Connect evidence"
-                  : monitoringMissing
-                    ? linked.mode === "CHECKLIST"
-                      ? "Checklist pending"
-                      : linked.mode === "DAILY_DIARY"
-                        ? "Daily sign-off pending"
-                        : "Check not recorded"
-                    : monitoringOverdue
-                      ? "Check due"
-                      : uncertainMonitoringDates
-                        ? "Check date needs review"
-                        : tone === "warn"
-                          ? "Needs attention"
-                          : "Documented",
+                  : overdueCooling
+                    ? "Cooling finish overdue"
+                    : openProcesses.length
+                      ? "Cooling in progress"
+                      : linked.mode === "PROCESS_LOG" &&
+                          monitoringCandidate?.result === "UNKNOWN"
+                        ? "Process evidence needs review"
+                        : monitoringMissing
+                          ? linked.mode === "PROCESS_LOG"
+                            ? "Process check pending"
+                            : linked.mode === "CHECKLIST"
+                              ? "Checklist pending"
+                              : linked.mode === "DAILY_DIARY"
+                                ? "Daily sign-off pending"
+                                : "Check not recorded"
+                          : monitoringOverdue
+                            ? "Check due"
+                            : uncertainMonitoringDates
+                              ? "Check date needs review"
+                              : tone === "warn"
+                                ? "Needs attention"
+                                : "Documented",
       };
     })
     .sort(
@@ -372,6 +418,8 @@ export const recordTypes = {
   DAILY_DIARY: "Daily diary",
   FOUR_WEEKLY_REVIEW: "4-week review",
   ACTION_VERIFICATION: "Action verification",
+  PROCESS_CHECK: "Cooking & cooling check",
+  PROCESS_EVIDENCE: "Linked cooking & cooling evidence",
   CHECKLIST_EVIDENCE: "Linked checklist evidence",
   DIARY_EVIDENCE: "Linked daily sign-off",
   PLAN_PROFILE: "Plan profile",
@@ -407,8 +455,15 @@ export function buildReport(data, states, options) {
   add(
     "HACCP checks, diary and reviews",
     array(data.haccpChecks).filter(
-      (c) => !["PLAN_PROFILE", "METHOD_REVISION"].includes(c.recordType),
+      (c) =>
+        !["PLAN_PROFILE", "METHOD_REVISION", "PROCESS_CHECK"].includes(
+          c.recordType,
+        ),
     ),
+  );
+  add(
+    "Cooking, cooling, reheating and packing",
+    array(data.haccpChecks).filter((c) => c.recordType === "PROCESS_CHECK"),
   );
   add(
     "Equipment readings, cooking and cooling",
@@ -437,8 +492,15 @@ export function buildReport(data, states, options) {
   const issues = controls.flatMap((c) =>
     c.issues.map((i) => ({ control: c.method.name, ...i })),
   );
-  const missingCaptures=sections.flatMap(s=>s.rows).filter(r=>r.haccpLinkCapture==="unavailable");
-  if(missingCaptures.length)issues.push({control:"Evidence capture",tone:"warn",text:`${missingCaptures.length} checklist records were saved without captured HACCP link snapshots. Review their link history and source permissions.`});
+  const missingCaptures = sections
+    .flatMap((s) => s.rows)
+    .filter((r) => r.haccpLinkCapture === "unavailable");
+  if (missingCaptures.length)
+    issues.push({
+      control: "Evidence capture",
+      tone: "warn",
+      text: `${missingCaptures.length} checklist records were saved without captured HACCP link snapshots. Review their link history and source permissions.`,
+    });
   const allChecks = array(data.haccpChecks);
   const unresolved = allChecks.filter(
     (c) =>
@@ -455,7 +517,10 @@ export function buildReport(data, states, options) {
       ),
   );
   for (const c of unresolved.filter(
-    (c) => !controls.some((m) => m.id === c.ccpId),
+    (c) =>
+      !controls.some(
+        (m) => m.id === c.ccpId || array(c.affectedControlIds).includes(m.id),
+      ),
   ))
     issues.push({
       control: c.methodName || recordTypes[c.recordType] || "Historical check",
@@ -507,7 +572,12 @@ export function buildReport(data, states, options) {
     future,
     availability,
     archived: array(data.haccpPoints).filter((m) => m.archived),
-    linkedEvidence: controls.flatMap((c) => c.linkedEvidence).filter(r=>{const d=recordDate(r);return d&&dayKey(d)>=options.from&&dayKey(d)<=options.to;}),
+    linkedEvidence: controls
+      .flatMap((c) => c.linkedEvidence)
+      .filter((r) => {
+        const d = recordDate(r);
+        return d && dayKey(d) >= options.from && dayKey(d) <= options.to;
+      }),
     revisions: array(data.haccpChecks).filter((c) =>
       ["PLAN_PROFILE", "METHOD_REVISION"].includes(c.recordType),
     ),

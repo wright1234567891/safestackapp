@@ -1,0 +1,222 @@
+.cooking-workspace {
+  --cook-ink: #263d34;
+  --cook-green: #1d6252;
+}
+.cook-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+.cook-processes {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0 28px;
+}
+.cook-process {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  min-height: 76px;
+  padding: 15px 10px;
+  background: #f6f8f3;
+  color: #345b4b;
+  border: 1px solid #dbe4db;
+  border-radius: 12px;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.cook-process.is-active {
+  background: #1d6252;
+  border-color: #1d6252;
+  color: #fff;
+  box-shadow: 0 4px 12px #1d625220;
+}
+.cook-process:focus-visible,
+.cook-legacy-row:focus-visible {
+  outline: 3px solid #588e7c;
+  outline-offset: 3px;
+}
+.cook-process:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+.cook-form {
+  border-top: 1px solid #e1e7e0;
+  padding-top: 24px;
+}
+.cook-form input,
+.cook-form select,
+.cook-form textarea {
+  font-size: 16px;
+}
+.cook-submit {
+  position: sticky;
+  bottom: 12px;
+  background: #fff;
+  padding: 16px;
+  border: 1px solid #dfe6de;
+  border-radius: 12px;
+  margin-top: 20px;
+  box-shadow: 0 4px 18px #203e3410;
+}
+.cook-quick-foods {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #52685e;
+}
+.cook-quick-foods .hc-button {
+  min-height: 38px;
+  padding: 7px 12px;
+  font-size: 14px;
+}
+.cook-controls {
+  display: grid;
+  gap: 10px;
+}
+.cook-controls h3 {
+  margin-top: 10px;
+}
+.cook-controls .hc-inset p {
+  margin: 7px 0;
+}
+.cook-batches {
+  display: grid;
+  gap: 12px;
+}
+.cook-batch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  border: 1px solid #e2dfcd;
+  background: #fcfaf2;
+  border-radius: 12px;
+  padding: 18px;
+}
+.cook-batch h3 {
+  margin: 0 0 8px;
+}
+.cook-batch p {
+  margin: 6px 0;
+  color: #536258;
+}
+.cook-history {
+  border-bottom: 1px solid #e0e5dd;
+  padding: 16px 0;
+}
+.cook-history summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  cursor: pointer;
+  list-style: revert;
+}
+.cook-history summary small {
+  display: block;
+  color: #5f7066;
+  margin-top: 6px;
+}
+.cook-history dl {
+  display: grid;
+  grid-template-columns: minmax(130px, 0.4fr) 1fr;
+  gap: 9px 20px;
+  margin-top: 20px;
+}
+.cook-history dt {
+  font-weight: 650;
+}
+.cook-history dd {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.cook-reference {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.cook-legacy {
+  margin-top: 28px;
+}
+.cook-legacy-row {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 1px solid #e0e5dd;
+  border-radius: 9px;
+  background: #fafbf8;
+  color: #354e41;
+  padding: 14px;
+  margin: 8px 0;
+  font: inherit;
+  cursor: pointer;
+}
+.cook-legacy-row span {
+  display: block;
+  font-size: 14px;
+  margin-top: 6px;
+}
+.cook-equipment-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  border-bottom: 1px solid #e0e5dd;
+  padding: 18px 0;
+}
+.cook-equipment-row p {
+  margin: 7px 0 0;
+  color: #607266;
+}
+.cooking-workspace .hc-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cooking-workspace .hc-field {
+  min-width: 0;
+}
+.cooking-workspace .hc-wide {
+  grid-column: 1/-1;
+}
+.cooking-workspace .hc-inset {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .cook-processes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cook-process:last-child {
+    grid-column: 1/-1;
+  }
+  .cook-stats {
+    grid-template-columns: 1fr !important;
+  }
+  .cook-batch,
+  .cook-equipment-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .cook-history summary {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .cook-history dl {
+    grid-template-columns: 1fr;
+  }
+  .cook-history dd {
+    margin-bottom: 10px;
+  }
+  .cook-submit {
+    position: static;
+  }
+  .cook-batch .hc-button,
+  .cook-equipment-row .hc-button {
+    width: 100%;
+  }
+}

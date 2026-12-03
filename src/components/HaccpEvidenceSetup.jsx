@@ -8,6 +8,7 @@ import {
   monitoringSetupIssues,
   routineGroups,
 } from "./haccpEvidence";
+import { PROCESS_TYPES } from "./cookingModel";
 import { dayKey } from "./haccpDates";
 
 export function EvidenceSourceFields({ value, onChange, data }) {
@@ -161,6 +162,61 @@ export function EvidenceSourceFields({ value, onChange, data }) {
           )}
         </>
       )}
+      {mode === "PROCESS_LOG" && (
+        <>
+          <Field label="Cooking-log process" wide>
+            <select
+              value={value.monitoringProcessType || ""}
+              onChange={(e) =>
+                onChange({
+                  ...value,
+                  monitoringProcessType: e.target.value,
+                  processTimeLimitMinutes: "",
+                  processHoldSeconds: "",
+                })
+              }
+            >
+              <option value="">Choose the process this control monitors</option>
+              {Object.entries(PROCESS_TYPES).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {value.monitoringProcessType === "COOLING" && (
+            <Field
+              label="Site cooling time limit (minutes)"
+              hint="Use your documented, validated site cooling limit."
+            >
+              <input
+                inputMode="decimal"
+                value={value.processTimeLimitMinutes || ""}
+                onChange={(e) => set("processTimeLimitMinutes", e.target.value)}
+              />
+            </Field>
+          )}
+          {["COOK", "REHEAT"].includes(value.monitoringProcessType) && (
+            <Field
+              label="Site minimum hold time (seconds)"
+              hint="Enter it when the documented time/temperature method requires a hold."
+            >
+              <input
+                inputMode="decimal"
+                value={value.processHoldSeconds ?? ""}
+                onChange={(e) => set("processHoldSeconds", e.target.value)}
+              />
+            </Field>
+          )}
+          <Notice>
+            Staff log each food batch or event in Cooking &amp; cooling. Its
+            actual readings, time and procedure confirmation supply evidence for
+            this control. Temperature limits come from this control’s minimum,
+            maximum and unit fields. Equipment links restrict which records can
+            cover it. Existing records are not retrospectively assigned.
+          </Notice>
+        </>
+      )}
       {mode === "DAILY_DIARY" && (
         <Notice>
           Daily sign-off covers explicitly assigned daily safe methods. The next
@@ -193,6 +249,9 @@ export default function HaccpEvidenceSetup({
     monitoringChecklist: null,
     monitoringQuestions: [],
     monitoringLinkStart: dayKey(),
+    monitoringProcessType: "",
+    processTimeLimitMinutes: "",
+    processHoldSeconds: "",
   });
   const [ids, setIds] = useState([]);
   const available = methods.filter(
@@ -277,6 +336,7 @@ export default function HaccpEvidenceSetup({
 export function RoutineWorkPanel({
   rows,
   onOpenChecklist,
+  onOpenCooking,
   onRecordDiary,
   onRecordCheck,
   onManage,
@@ -313,18 +373,22 @@ export function RoutineWorkPanel({
             <button
               className="hc-button"
               onClick={() =>
-                group.kind === "checklist"
-                  ? onOpenChecklist?.(group.checklist)
-                  : group.kind === "diary"
-                    ? onRecordDiary()
-                    : onRecordCheck(group.methodId)
+                group.kind === "process"
+                  ? onOpenCooking?.(group.processType)
+                  : group.kind === "checklist"
+                    ? onOpenChecklist?.(group.checklist)
+                    : group.kind === "diary"
+                      ? onRecordDiary()
+                      : onRecordCheck(group.methodId)
               }
             >
-              {group.kind === "checklist"
-                ? "Open checklist"
-                : group.kind === "diary"
-                  ? "Daily sign-off"
-                  : "Record check"}
+              {group.kind === "process"
+                ? "Open cooking log"
+                : group.kind === "checklist"
+                  ? "Open checklist"
+                  : group.kind === "diary"
+                    ? "Daily sign-off"
+                    : "Record check"}
             </button>
           </div>
         ))

@@ -404,8 +404,16 @@ const SitePage = ({ user, onLogout }) => {
   }, []);
   const [activeSection, setActiveSection] = useState(null);
   const [goodsInContext, setGoodsInContext] = useState(null);
-  const [checklistContext,setChecklistContext]=useState(null);
-  useEffect(()=>{if(checklistContext && !checklistContext.id && !["checklists","goodsIn"].includes(activeSection))setChecklistContext(null);},[activeSection,checklistContext]);
+  const [checklistContext, setChecklistContext] = useState(null);
+  const [cookingContext, setCookingContext] = useState(null);
+  useEffect(() => {
+    if (
+      checklistContext &&
+      !checklistContext.id &&
+      !["checklists", "goodsIn"].includes(activeSection)
+    )
+      setChecklistContext(null);
+  }, [activeSection, checklistContext]);
 
   const [templates, setTemplates] = useState([]);
   const [siteTemplates, setSiteTemplates] = useState([]);
@@ -1330,11 +1338,20 @@ const SitePage = ({ user, onLogout }) => {
             <div className={activeSection ? "ss-module" : "ss-dashboard-wrap"}>
               {activeSection === "checklists" ? (
                 <ChecklistSection
-                  goBack={() => {setActiveSection(checklistContext?.returnTo || null);setChecklistContext(null);}}
+                  goBack={() => {
+                    setActiveSection(checklistContext?.returnTo || null);
+                    setChecklistContext(null);
+                  }}
                   initialChecklistId={checklistContext?.id || ""}
                   initialChecklistSource={checklistContext?.source || ""}
-                  returnToHaccp={checklistContext?.returnTo==="haccpDashboard"}
-                  onInitialChecklistOpened={()=>setChecklistContext(old=>old?{...old,id:""}:null)}
+                  returnToHaccp={
+                    checklistContext?.returnTo === "haccpDashboard"
+                  }
+                  onInitialChecklistOpened={() =>
+                    setChecklistContext((old) =>
+                      old ? { ...old, id: "" } : null,
+                    )
+                  }
 
                   site={selectedSite}
 
@@ -1413,7 +1430,25 @@ const SitePage = ({ user, onLogout }) => {
                 />
               ) : activeSection === "cooking" ? (
                 <CookingSection
-                  goBack={() => setActiveSection(null)}
+                  goBack={() => {
+                    setActiveSection(cookingContext?.returnTo || null);
+                    setCookingContext(null);
+                  }}
+                  initialProcessType={cookingContext?.processType || ""}
+                  returnToHaccp={cookingContext?.returnTo === "haccpDashboard"}
+                  onInitialProcessOpened={() =>
+                    setCookingContext((old) =>
+                      old ? { ...old, processType: "" } : null,
+                    )
+                  }
+                  onOpenHaccp={() => {
+                    setActiveSection("haccpDashboard");
+                    setCookingContext(null);
+                  }}
+                  onOpenCcp={() => {
+                    setActiveSection("ccp");
+                    setCookingContext(null);
+                  }}
                   cookingEquipment={tempChecks.filter(
                     (e) =>
                       selectedSiteKeys.includes(e.site) && e.type === "Cooking",
@@ -1497,7 +1532,17 @@ const SitePage = ({ user, onLogout }) => {
                   canManage={isManager}
                   onOpenCcp={() => setActiveSection("ccp")}
                   onOpenReports={() => setActiveSection("reports")}
-                  onOpenChecklists={ref=>{setChecklistContext({...ref,returnTo:"haccpDashboard"});setActiveSection("checklists");}}
+                  onOpenCooking={(processType) => {
+                    setCookingContext({
+                      processType,
+                      returnTo: "haccpDashboard",
+                    });
+                    setActiveSection("cooking");
+                  }}
+                  onOpenChecklists={(ref) => {
+                    setChecklistContext({ ...ref, returnTo: "haccpDashboard" });
+                    setActiveSection("checklists");
+                  }}
                 />
               ) : activeSection === "dishes" ? (
                 <DishesSection

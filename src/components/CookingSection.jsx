@@ -1,607 +1,1005 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  collection,
-  getDocs,
-  updateDoc,
-  doc,
-  query,
-  where,
-  Timestamp,
-} from "firebase/firestore";
-import { db } from "../firebase";
-
-/** ---- Styles closer to your “Checklists” page (white cards on teal) ---- */
-const styles = {
-  page: {
-    minHeight: "100vh",
-    background: "#0f3f3f",
-    padding: "28px 16px",
-  },
-  header: {
-    textAlign: "center",
-    fontSize: 34,
-    fontWeight: 800,
-    margin: "10px 0 18px",
-    color: "#ffffff",
-    letterSpacing: 0.2,
-  },
-  wrap: {
-    maxWidth: 980,
-    margin: "0 auto",
-  },
-  panel: {
-    background: "#ffffff",
-    borderRadius: 14,
-    padding: 18,
-    boxShadow: "0 10px 28px rgba(0,0,0,0.20)",
-    border: "1px solid rgba(0,0,0,0.06)",
-  },
-  tile: {
-    background: "#ffffff",
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 12,
-    border: "1px solid rgba(0,0,0,0.10)",
-    boxShadow: "0 6px 18px rgba(0,0,0,0.08)",
-    cursor: "pointer",
-  },
-  titleRow: {
-    display: "flex",
-    alignItems: "center",
-    gap: 10,
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-  },
-  tileTitle: { margin: 0, fontSize: 18, fontWeight: 800, color: "#0f172a" },
-  tileSub: { margin: "6px 0 0", color: "#334155" },
-  badgeRow: { display: "flex", gap: 8, flexWrap: "wrap" },
-  badge: {
-    display: "inline-flex",
-    alignItems: "center",
-    padding: "6px 10px",
-    borderRadius: 999,
-    border: "1px solid rgba(0,0,0,0.12)",
-    background: "#f8fafc",
-    fontSize: 12,
-    fontWeight: 700,
-    color: "#0f172a",
-  },
-  divider: {
-    height: 1,
-    background: "rgba(15, 23, 42, 0.10)",
-    margin: "14px 0",
-  },
-  row: {
-    display: "flex",
-    gap: 12,
-    flexWrap: "wrap",
-    alignItems: "center",
-  },
-  input: {
-    flex: "1 1 260px",
-    padding: "10px 12px",
-    borderRadius: 10,
-    border: "1px solid rgba(0,0,0,0.14)",
-    background: "#ffffff",
-    color: "#0f172a",
-    outline: "none",
-  },
-  select: {
-    flex: "0 1 260px",
-    padding: "10px 12px",
-    borderRadius: 10,
-    border: "1px solid rgba(0,0,0,0.14)",
-    background: "#ffffff",
-    color: "#0f172a",
-    outline: "none",
-  },
-  textarea: {
-    width: "100%",
-    padding: "10px 12px",
-    borderRadius: 10,
-    border: "1px solid rgba(0,0,0,0.14)",
-    background: "#ffffff",
-    color: "#0f172a",
-    outline: "none",
-    minHeight: 80,
-  },
-  btnRow: { display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 },
-  btn: {
-    padding: "10px 14px",
-    borderRadius: 10,
-    border: "1px solid rgba(0,0,0,0.14)",
-    background: "#f1f5f9",
-    color: "#0f172a",
-    cursor: "pointer",
-    fontWeight: 800,
-  },
-  btnPrimary: {
-    padding: "10px 14px",
-    borderRadius: 10,
-    border: "1px solid rgba(0,0,0,0.12)",
-    background: "#3b82f6",
-    color: "#fff",
-    cursor: "pointer",
-    fontWeight: 900,
-  },
-  hint: { marginTop: 10, fontSize: 13, color: "#475569" },
-  error: {
-    marginTop: 10,
-    padding: "10px 12px",
-    borderRadius: 10,
-    border: "1px solid rgba(220, 38, 38, 0.25)",
-    background: "rgba(220, 38, 38, 0.06)",
-    color: "#b91c1c",
-    fontWeight: 700,
-  },
-  ok: {
-    marginTop: 10,
-    padding: "10px 12px",
-    borderRadius: 10,
-    border: "1px solid rgba(22, 163, 74, 0.25)",
-    background: "rgba(22, 163, 74, 0.06)",
-    color: "#1b604e",
-    fontWeight: 800,
-  },
-  recordLine: {
-    padding: "10px 12px",
-    borderRadius: 10,
-    border: "1px solid rgba(0,0,0,0.10)",
-    background: "#ffffff",
-    boxShadow: "0 6px 14px rgba(0,0,0,0.06)",
-    marginBottom: 10,
-    cursor: "pointer",
-  },
-  small: { fontSize: 13, color: "#475569" },
-  checkboxWrap: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 8,
-    padding: "8px 10px",
-    borderRadius: 10,
-    border: "1px solid rgba(0,0,0,0.10)",
-    background: "#f8fafc",
-    fontWeight: 800,
-    color: "#0f172a",
-  },
-};
-
-const COOKING_TYPES = [
-  { value: "HOT_HOLD", label: "Hot holding check (°C)" },
-  { value: "COOLING", label: "Cooling check (°C)" },
-  { value: "REHEAT", label: "Reheat / service check (°C)" },
-  { value: "GENERAL", label: "General note" },
-];
-
-const VACPACK_TYPES = [
-  { value: "VAC_PACK", label: "Vac pack + label" },
-  { value: "SEAL_CHECK", label: "Seal integrity check" },
-  { value: "CHILL_BEFORE_PACK", label: "Cooled before packing (tick + °C optional)" },
-  { value: "CLEANING", label: "Cleaning / sanitise record" },
-];
-
-const safeName = (user) =>
-  typeof user === "string" ? user : user?.name || "Unknown";
-
-const generateId = () => "_" + Math.random().toString(36).slice(2, 10);
-
-const isVacPackEquipment = (eq) => {
-  const name = (eq?.name || "").toLowerCase();
-  if (eq?.type === "VacPack") return true;
-  return name.includes("vac") || name.includes("pack");
-};
-
-const CookingSection = ({ site, user, goBack }) => {
-  const [equipmentList, setEquipmentList] = useState([]);
-  const [selectedEquipment, setSelectedEquipment] = useState(null);
-  const [viewingRecord, setViewingRecord] = useState(null);
-
-  const [logType, setLogType] = useState("HOT_HOLD");
-  const [value, setValue] = useState("");
-  const [notes, setNotes] = useState("");
-
-  // vac-pack extras
-  const [product, setProduct] = useState("");
-  const [useBy, setUseBy] = useState("");
-  const [cooledBeforePack, setCooledBeforePack] = useState(true);
-  const [sealOk, setSealOk] = useState(true);
-  const [cleaned, setCleaned] = useState(false);
-
-  const [saving, setSaving] = useState(false);
-  const [err, setErr] = useState("");
-  const [ok, setOk] = useState("");
-
+  FaThermometerHalf,
+  FaShieldAlt,
+  FaPlus,
+  FaHistory,
+  FaSlidersH,
+} from "react-icons/fa";
+import { Header, Notice, Badge, Field } from "./HaccpUi";
+import { isManager } from "./haccpModel";
+import { dayKey, recordDate, formatDate, dateValue } from "./haccpDates";
+import {
+  PROCESS_TYPES,
+  PACKING_CHECKS,
+  processName,
+  localDateTime,
+  makeProcessEntry,
+  applicableProcessMethods,
+  processNumber,
+  firebaseIndexUrl,
+} from "./cookingModel";
+import {
+  saveCookingRecord,
+  setCookingEquipmentVisibility,
+} from "./cookingStore";
+import useCookingLog from "./useCookingLog";
+import haccpSaveError from "./haccpSaveError";
+import "./CookingWorkspace.css";
+const uid = () =>
+  globalThis.crypto?.randomUUID?.() ||
+  `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+const fresh = (type = "COOK", equipmentId = "") => ({
+  processType: type,
+  processStage: "START",
+  equipmentId,
+  product: "",
+  batchRef: `B-${dayKey().replaceAll("-", "")}-${uid().slice(0, 6)}`,
+  checkedAtLocal: localDateTime(),
+  value: "",
+  holdSeconds: "",
+  fullProcedure: "",
+  notes: "",
+  corrective: "",
+  disposition: "",
+  useBy: "",
+  packingChecks: {},
+});
+const vac = (e) => e.type === "VacPack" || /vac|pack/i.test(e.name || "");
+const forProcess = (e, type) =>
+  type === "VAC_PACK"
+    ? vac(e)
+    : type === "COOLING"
+      ? !vac(e)
+      : e.type === "Cooking" && !vac(e);
+const outcomeTone = (r) =>
+  r === "FAIL" ? "bad" : r === "PASS" ? "good" : "warn";
+const outcomeName = (r) =>
+  ({
+    PASS: "Within captured site criteria",
+    FAIL: "Action required",
+    UNKNOWN: "Needs review",
+    RECORDED: "Recorded · no control connected",
+    PENDING: "Cooling in progress",
+  })[r] || "Recorded";
+export default function CookingSection({
+  site,
+  user,
+  goBack,
+  onOpenHaccp,
+  onOpenCcp,
+  initialProcessType = "",
+  onInitialProcessOpened,
+  returnToHaccp = false,
+}) {
+  const log = useCookingLog(site),
+    [tab, setTab] = useState("record"),
+    [draft, setDraft] = useState(() => fresh()),
+    [saving, setSaving] = useState(false),
+    [waiting, setWaiting] = useState(false),
+    [error, setError] = useState(""),
+    [saved, setSaved] = useState(null),
+    [detail, setDetail] = useState(null),
+    [eqBusy, setEqBusy] = useState(""),
+    [eqError, setEqError] = useState("");
+  const request = useRef(uid()),
+    busy = useRef(false),
+    opened = useRef(""),
+    generation = useRef(0),
+    venue = useRef(site);
+  venue.current = site;
+  const manager = isManager(user),
+    visible = log.equipment.filter((e) => e.cookingEnabled !== false),
+    equipmentOptions = visible.filter((e) => forProcess(e, draft.processType));
   useEffect(() => {
-    const fetchEquipment = async () => {
-      try {
-        const q1 = query(collection(db, "equipment"), where("site", "==", site));
-        const snapshot = await getDocs(q1);
-        const data = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-
-        const allowed = data.filter(
-          (eq) => eq.type === "Cooking" || isVacPackEquipment(eq)
-        );
-
-        allowed.sort((a, b) => {
-          const ta = isVacPackEquipment(a) ? "VacPack" : a.type;
-          const tb = isVacPackEquipment(b) ? "VacPack" : b.type;
-          if (ta !== tb) return ta.localeCompare(tb);
-          return (a.name || "").localeCompare(b.name || "");
-        });
-
-        setEquipmentList(allowed);
-      } catch (error) {
-        console.error("Error fetching equipment:", error);
-      }
-    };
-    fetchEquipment();
+    generation.current++;
+    busy.current = false;
+    setSaving(false);
+    setEqBusy("");
+    setEqError("");
+    setDraft(fresh());
+    setTab("record");
+    setDetail(null);
+    setError("");
+    setSaved(null);
+    request.current = uid();
+    opened.current = "";
   }, [site]);
-
-  const selectedIsVacPack = useMemo(
-    () => (selectedEquipment ? isVacPackEquipment(selectedEquipment) : false),
-    [selectedEquipment]
-  );
-
   useEffect(() => {
-    if (!selectedEquipment) return;
-    setViewingRecord(null);
-    setErr("");
-    setOk("");
-
-    if (isVacPackEquipment(selectedEquipment)) {
-      setLogType("VAC_PACK");
-      setValue("");
-      setNotes("");
-      setProduct("");
-      setUseBy("");
-      setCooledBeforePack(true);
-      setSealOk(true);
-      setCleaned(false);
-    } else {
-      setLogType("HOT_HOLD");
-      setValue("");
-      setNotes("");
+    if (
+      initialProcessType &&
+      PROCESS_TYPES[initialProcessType] &&
+      opened.current !== `${site}:${initialProcessType}`
+    ) {
+      setDraft(fresh(initialProcessType));
+      setTab("record");
+      opened.current = `${site}:${initialProcessType}`;
+      onInitialProcessOpened?.();
     }
-  }, [selectedEquipment]);
-
-  const addRecord = async () => {
-    setErr("");
-    setOk("");
-
-    if (!selectedEquipment) return;
-
-    const needsTemp =
-      !selectedIsVacPack &&
-      ["HOT_HOLD", "COOLING", "REHEAT"].includes(logType);
-
-    if (needsTemp && !String(value).trim()) {
-      setErr("Please enter a temperature value.");
+  }, [site, initialProcessType, onInitialProcessOpened]);
+  useEffect(() => {
+    if (!saving) {
+      setWaiting(false);
       return;
     }
-
-    if (selectedIsVacPack && logType === "VAC_PACK") {
-      if (!product.trim()) {
-        setErr("Please enter a product name.");
-        return;
-      }
-      if (!useBy.trim()) {
-        setErr("Please choose a use-by date.");
-        return;
-      }
-    }
-
-    const now = new Date();
-
-    // ✅ IMPORTANT: Timestamp.now() works in arrays; serverTimestamp() does not.
-    const record = {
-      id: generateId(),
-      type: logType,
-      value: String(value || "").trim(),
-      unit: (needsTemp || (selectedIsVacPack && value)) ? "°C" : "",
-      notes: notes.trim(),
-      meta: selectedIsVacPack
-        ? {
-            product: product.trim(),
-            useBy: useBy.trim(),
-            cooledBeforePack,
-            sealOk,
-            cleaned,
-          }
-        : {},
-      person: safeName(user),
-      createdAt: Timestamp.now(),
-      date: now.toLocaleDateString(),
-      time: now.toLocaleTimeString(),
-    };
-
-    try {
-      setSaving(true);
-
-      const eqRef = doc(db, "equipment", selectedEquipment.id);
-      const updatedRecords = [...(selectedEquipment.records || []), record];
-
-      await updateDoc(eqRef, { records: updatedRecords });
-
-      setEquipmentList((prev) =>
-        prev.map((eq) =>
-          eq.id === selectedEquipment.id ? { ...eq, records: updatedRecords } : eq
+    const t = setTimeout(() => setWaiting(true), 15000);
+    return () => clearTimeout(t);
+  }, [saving]);
+  const blocked =
+    log.loading ||
+    log.errors.length > 0 ||
+    log.cached ||
+    (draft.processType === "COOLING" && !!log.openError) ||
+    saving;
+  const set = (key, value) => {
+    setDraft((old) => ({ ...old, [key]: value }));
+    setError("");
+    setSaved(null);
+  };
+  const matching = useMemo(() => {
+    const when = dateValue(draft.checkedAtLocal);
+    return when
+      ? applicableProcessMethods(
+          log.methods,
+          { ...draft, checkedAt: when },
+          site,
         )
-      );
-      setSelectedEquipment((prev) => ({ ...prev, records: updatedRecords }));
-
-      setValue("");
-      setNotes("");
-      setCleaned(false);
-      setOk("Record saved.");
-    } catch (error) {
-      console.error("Error updating record:", error);
-      setErr(error?.message || "Could not save record. Check Firestore rules/console.");
+      : [];
+  }, [draft, log.methods, site]);
+  const recentFoods = [
+    ...new Set(
+      log.records
+        .filter((r) => r.processType === draft.processType)
+        .map((r) => r.product)
+        .filter(Boolean),
+    ),
+  ].slice(0, 4);
+  const preview = useMemo(() => {
+    try {
+      return makeProcessEntry(draft, {
+        site,
+        user,
+        equipment: log.equipment,
+        methods: log.methods,
+        now: log.now,
+        preview: true,
+      });
+    } catch {
+      return null;
+    }
+  }, [draft, site, user, log.equipment, log.methods, log.now]);
+  const failuresToday = log.records.filter(
+    (r) =>
+      r.result === "FAIL" &&
+      recordDate(r) &&
+      dayKey(recordDate(r)) === dayKey(log.now),
+  );
+  const legacy = useMemo(
+    () =>
+      log.equipment
+        .flatMap((eq) =>
+          (eq.records || []).map((r) => ({
+            ...r,
+            id: `legacy:${eq.id}:${r.id || r.createdAt?.seconds || r.date + ":" + r.time}`,
+            equipmentName: eq.name,
+            completedBy: r.person,
+            legacy: true,
+          })),
+        )
+        .sort((a, b) => (recordDate(b) || 0) - (recordDate(a) || 0))
+        .slice(0, 80),
+    [log.equipment],
+  );
+  const changeProcess = (type) => {
+    setDraft((old) =>
+      fresh(
+        type,
+        equipmentOptions.some(
+          (e) => e.id === old.equipmentId && forProcess(e, type),
+        )
+          ? old.equipmentId
+          : "",
+      ),
+    );
+    request.current = uid();
+    setError("");
+    setSaved(null);
+  };
+  const finish = (start) => {
+    setDraft({
+      ...fresh("COOLING", start.equipmentId),
+      processStage: "FINISH",
+      product: start.product,
+      batchRef: start.batchRef,
+      startRecordId: start.id,
+      startedAtLocal: localDateTime(dateValue(start.checkedAt)),
+      startTemperature: start.observedValue,
+    });
+    request.current = uid();
+    setTab("record");
+    setSaved(null);
+    setError("");
+  };
+  const save = async (e) => {
+    e.preventDefault();
+    if (blocked || busy.current) return;
+    busy.current = true;
+    setSaving(true);
+    setError("");
+    setSaved(null);
+    const saveSite = site,
+      token = generation.current;
+    try {
+      const result = await saveCookingRecord({
+        id: request.current,
+        site,
+        user,
+        draft,
+        equipment: log.equipment,
+        methods: log.methods,
+      });
+      if (venue.current !== saveSite) return;
+      setSaved(result);
+      setDraft(fresh(draft.processType, draft.equipmentId));
+      request.current = uid();
+    } catch (e) {
+      if (venue.current === saveSite) setError(haccpSaveError(e));
     } finally {
-      setSaving(false);
+      if (generation.current === token) {
+        busy.current = false;
+        if (venue.current === saveSite) setSaving(false);
+      }
     }
   };
-
-  const resetView = () => {
-    setSelectedEquipment(null);
-    setViewingRecord(null);
-    setValue("");
-    setNotes("");
-    setErr("");
-    setOk("");
-  };
-
-  const viewRecord = (eq, rec) =>
-    setViewingRecord({ equipment: eq, record: rec });
-
-  const logTypeOptions = selectedIsVacPack ? VACPACK_TYPES : COOKING_TYPES;
-
-  const renderRecordSummary = (rec) => {
-    const typeLabel =
-      [...COOKING_TYPES, ...VACPACK_TYPES].find((t) => t.value === rec.type)
-        ?.label || rec.type;
-
-    let metaBits = "";
-    if (rec?.meta?.product) {
-      metaBits = ` • ${rec.meta.product}`;
-      if (rec.meta.useBy) metaBits += ` • Use-by: ${rec.meta.useBy}`;
-      if (typeof rec.meta.sealOk === "boolean")
-        metaBits += ` • Seal: ${rec.meta.sealOk ? "OK" : "FAIL"}`;
+  const visibility = async (eq, enabled) => {
+    if (eqBusy) return;
+    const equipmentSite = site;
+    setEqBusy(eq.id);
+    setEqError("");
+    try {
+      await setCookingEquipmentVisibility({ id: eq.id, site, user, enabled });
+    } catch (e) {
+      if (venue.current === equipmentSite) setEqError(haccpSaveError(e));
+    } finally {
+      if (venue.current === equipmentSite) setEqBusy("");
     }
-
-    const val = rec.value ? `${rec.value}${rec.unit ? ` ${rec.unit}` : ""}` : "";
-    return `${typeLabel}${val ? ` • ${val}` : ""}${metaBits}`;
   };
-
   return (
-    <div style={styles.page}>
-      <div style={styles.wrap}>
-        <div style={styles.header}>{site} - Cooking & Cooling</div>
-
-        {/* LIST VIEW */}
-        {!selectedEquipment && !viewingRecord && (
-          <div style={styles.panel}>
-            {equipmentList.length === 0 && (
-              <p style={{ margin: 0, color: "#334155", fontWeight: 700 }}>
-                No cooking/vac pack equipment yet.
-              </p>
-            )}
-
-            {equipmentList.map((eq) => {
-              const vac = isVacPackEquipment(eq);
-              const tag = vac ? "Vac Pack" : eq.type;
-
+    <section
+      className="hc-workspace cooking-workspace"
+      aria-label="Cooking and cooling records"
+    >
+      <Header
+        eyebrow="Kitchen records"
+        title="Cooking & cooling"
+        description="Record the food, measurements and action once. Connected HACCP controls use the same original evidence."
+        goBack={saving ? undefined : goBack}
+      >
+        {onOpenHaccp && (
+          <button className="hc-button" disabled={saving} onClick={onOpenHaccp}>
+            <FaShieldAlt />{" "}
+            {returnToHaccp ? "Return to HACCP" : "HACCP overview"}
+          </button>
+        )}
+      </Header>
+      {log.loading && (
+        <Notice>Loading your venue’s equipment and controls…</Notice>
+      )}
+      {!!log.errors.length && (
+        <Notice tone="bad">
+          Equipment or HACCP controls could not be loaded. Your entry cannot be
+          saved until venue data is available. {manager && log.errors.join(" ")}
+        </Notice>
+      )}
+      {log.cached && (
+        <Notice tone="warn">
+          Waiting for confirmed venue data from Firebase before recording a
+          check.
+        </Notice>
+      )}
+      <div className="hc-stats cook-stats">
+        <div className="hc-stat">
+          <small>Cooling in progress</small>
+          <strong>{log.open.length}</strong>
+          <small>Each batch needs a finish reading</small>
+        </div>
+        <div className="hc-stat">
+          <small>Recent checks today</small>
+          <strong>
+            {
+              log.records.filter(
+                (r) =>
+                  recordDate(r) && dayKey(recordDate(r)) === dayKey(log.now),
+              ).length
+            }
+          </strong>
+          <small>From the latest loaded records</small>
+        </div>
+        <div className="hc-stat">
+          <small>Failed checks today</small>
+          <strong>{failuresToday.length}</strong>
+          <small>Original outcomes remain in history</small>
+        </div>
+      </div>
+      <div className="hc-tabs" role="group" aria-label="Cooking log views">
+        <button
+          className={`hc-button ${tab === "record" ? "hc-primary" : ""}`}
+          disabled={saving}
+          onClick={() => setTab("record")}
+        >
+          <FaPlus /> Record check
+        </button>
+        <button
+          className={`hc-button ${tab === "history" ? "hc-primary" : ""}`}
+          disabled={saving}
+          onClick={() => setTab("history")}
+        >
+          <FaHistory /> History
+        </button>
+        {manager && (
+          <button
+            className={`hc-button ${tab === "equipment" ? "hc-primary" : ""}`}
+            disabled={saving}
+            onClick={() => setTab("equipment")}
+          >
+            <FaSlidersH /> Equipment shown here
+          </button>
+        )}
+      </div>
+      {log.openError && (
+        <Notice tone="bad">
+          Cooling batches could not be loaded. New cooling checks are paused
+          until the batch list is available.
+          {manager && (
+            <details>
+              <summary>Manager setup details</summary>
+              {log.openError}
+              {firebaseIndexUrl(log.openError) && (
+                <p>
+                  <a
+                    href={firebaseIndexUrl(log.openError)}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open Firebase index setup
+                  </a>
+                </p>
+              )}
+            </details>
+          )}
+        </Notice>
+      )}
+      {log.open.length > 0 && (
+        <section className="hc-panel">
+          <div className="hc-panel-head">
+            <div>
+              <p className="hc-eyebrow">Follow through</p>
+              <h2>Finish cooling batches</h2>
+            </div>
+            <Badge tone="warn">{log.open.length} open</Badge>
+          </div>
+          <div className="cook-batches">
+            {log.open.map((r) => {
+              const elapsed = Math.max(
+                  0,
+                  Math.floor((log.now - dateValue(r.checkedAt)) / 60000),
+                ),
+                targets = (r.coveredMethods || [])
+                  .map((m) =>
+                    processNumber(m.methodSnapshot?.processTimeLimitMinutes),
+                  )
+                  .filter((n) => n !== null && n > 0),
+                target = targets.length ? Math.min(...targets) : null;
               return (
-                <div
-                  key={eq.id}
-                  style={styles.tile}
-                  onClick={() => setSelectedEquipment(eq)}
-                >
-                  <div style={styles.titleRow}>
-                    <h3 style={styles.tileTitle}>{eq.name}</h3>
-
-                    <div style={styles.badgeRow}>
-                      <span style={styles.badge}>{tag}</span>
-                      <span style={styles.badge}>
-                        {(eq.records || []).length} record(s)
-                      </span>
-                    </div>
+                <div className="cook-batch" key={r.id}>
+                  <div>
+                    <h3>{r.product}</h3>
+                    <p>
+                      {r.batchRef} · {r.equipmentName}
+                    </p>
+                    <p>
+                      {r.observedValue}°C at {formatDate(r.checkedAt)} ·{" "}
+                      {elapsed} minutes elapsed
+                    </p>
+                    <Badge tone={target && elapsed > target ? "bad" : "warn"}>
+                      {target
+                        ? elapsed > target
+                          ? `Finish not recorded within the ${target}-minute site limit`
+                          : `${target}-minute site limit`
+                        : "Site time limit not configured"}
+                    </Badge>
                   </div>
-                  <p style={styles.tileSub}>Tap to log a check / note.</p>
+                  <button
+                    className="hc-button hc-primary"
+                    disabled={saving}
+                    onClick={() => finish(r)}
+                  >
+                    Finish cooling
+                  </button>
                 </div>
               );
             })}
-
-            <div style={{ textAlign: "center", marginTop: 14 }}>
-              <button style={styles.btn} onClick={goBack}>
-                Back
-              </button>
-            </div>
           </div>
-        )}
-
-        {/* EQUIPMENT DETAIL VIEW */}
-        {selectedEquipment && !viewingRecord && (
-          <div style={styles.panel}>
-            <div style={styles.titleRow}>
-              <h2 style={{ margin: 0, fontSize: 22, fontWeight: 900, color: "#0f172a" }}>
-                {selectedEquipment.name}
-              </h2>
-              <div style={styles.badgeRow}>
-                <span style={styles.badge}>
-                  {selectedIsVacPack ? "Vac Pack" : "Cooking"}
+        </section>
+      )}
+      {tab === "record" && (
+        <>
+          {saved && (
+            <Notice tone={saved.result === "FAIL" ? "warn" : "good"}>
+              <strong>
+                {saved.alreadySaved
+                  ? "Original record confirmed."
+                  : "Check saved."}
+              </strong>{" "}
+              {outcomeName(saved.result)}.{" "}
+              {saved.coveredMethods.length
+                ? `${saved.coveredMethods.length} linked control${saved.coveredMethods.length === 1 ? "" : "s"} use this record.`
+                : "This is a process record; no HACCP control was connected to it."}{" "}
+              <span className="cook-reference">Reference: {saved.id}</span>
+            </Notice>
+          )}
+          <section className="hc-panel">
+            <p className="hc-eyebrow">What are you recording?</p>
+            <div className="cook-processes">
+              {Object.entries(PROCESS_TYPES).map(([type, label]) => (
+                <button
+                  className={`cook-process ${draft.processType === type ? "is-active" : ""}`}
+                  aria-pressed={draft.processType === type}
+                  disabled={saving}
+                  key={type}
+                  onClick={() => changeProcess(type)}
+                >
+                  <FaThermometerHalf aria-hidden="true" />
+                  {label}
+                </button>
+              ))}
+            </div>
+            {!log.loading &&
+              !equipmentOptions.length &&
+              draft.processStage !== "FINISH" && (
+                <Notice tone="warn">
+                  No equipment is enabled for this process. A manager can
+                  restore equipment under Equipment shown here, or add it in Add
+                  Equipment.
+                </Notice>
+              )}
+            <form onSubmit={save} className="cook-form">
+              <div className="hc-panel-head">
+                <div>
+                  <h2>
+                    {draft.processType === "COOLING"
+                      ? draft.processStage === "FINISH"
+                        ? "Finish cooling"
+                        : "Start cooling"
+                      : processName(draft.processType)}
+                  </h2>
+                  <p className="hc-muted">
+                    {draft.processType === "COOLING"
+                      ? "Record the start now, then finish this same batch with its final food temperature."
+                      : "Use the actual food reading and your site’s documented procedure."}
+                  </p>
+                </div>
+              </div>
+              <div className="hc-fields">
+                <Field label="Food / product" wide>
+                  <input
+                    value={draft.product}
+                    disabled={saving || draft.processStage === "FINISH"}
+                    onChange={(e) => set("product", e.target.value)}
+                    placeholder="e.g. baked eggs, soup, cooked chicken"
+                    required
+                  />
+                </Field>
+                {recentFoods.length > 0 && draft.processStage !== "FINISH" && (
+                  <div className="hc-wide cook-quick-foods">
+                    <span>Recent foods</span>
+                    {recentFoods.map((food) => (
+                      <button
+                        type="button"
+                        className="hc-button"
+                        disabled={saving}
+                        key={food}
+                        onClick={() => set("product", food)}
+                      >
+                        {food}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <Field label="Equipment used">
+                  <select
+                    value={draft.equipmentId}
+                    disabled={saving || draft.processStage === "FINISH"}
+                    onChange={(e) => set("equipmentId", e.target.value)}
+                    required
+                  >
+                    <option value="">Choose equipment</option>
+                    {(draft.processStage === "FINISH"
+                      ? log.equipment
+                      : equipmentOptions
+                    ).map((eq) => (
+                      <option key={eq.id} value={eq.id}>
+                        {eq.name}
+                        {eq.cookingEnabled === false
+                          ? " · removed from new checks"
+                          : ""}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field
+                  label="Batch reference"
+                  hint="A reference is provided; use your own production or batch reference if needed."
+                >
+                  <input
+                    value={draft.batchRef}
+                    disabled={saving || draft.processStage === "FINISH"}
+                    onChange={(e) => set("batchRef", e.target.value)}
+                    required
+                  />
+                </Field>
+                {draft.processType === "COOLING" &&
+                  draft.processStage === "FINISH" && (
+                    <div className="hc-inset hc-wide">
+                      <strong>Original cooling start</strong>
+                      <p>
+                        {draft.startTemperature}°C ·{" "}
+                        {formatDate(new Date(draft.startedAtLocal))}
+                      </p>
+                      <p>The original start reading is retained.</p>
+                    </div>
+                  )}
+                <Field
+                  label={
+                    draft.processType === "COOLING"
+                      ? draft.processStage === "FINISH"
+                        ? "Finish time"
+                        : "Start time"
+                      : "Checked at"
+                  }
+                >
+                  <input
+                    type="datetime-local"
+                    step="1"
+                    max={localDateTime()}
+                    value={draft.checkedAtLocal}
+                    disabled={saving}
+                    onChange={(e) => set("checkedAtLocal", e.target.value)}
+                    required
+                  />
+                </Field>
+                <Field
+                  label={
+                    draft.processType === "COOLING"
+                      ? draft.processStage === "FINISH"
+                        ? "Final food temperature (°C)"
+                        : "Starting food temperature (°C)"
+                      : `Food temperature (°C)${draft.processType === "VAC_PACK" ? " · if required by your control" : ""}`
+                  }
+                >
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={draft.value}
+                    disabled={saving}
+                    onChange={(e) => set("value", e.target.value)}
+                    placeholder="Enter measured temperature"
+                    required={
+                      draft.processType !== "VAC_PACK" &&
+                      draft.fullProcedure !== "NO"
+                    }
+                  />
+                </Field>
+                {["COOK", "REHEAT"].includes(draft.processType) && (
+                  <Field
+                    label="Hold time (seconds)"
+                    hint="Record the actual time at the measured temperature when your site procedure requires it."
+                  >
+                    <input
+                      inputMode="decimal"
+                      value={draft.holdSeconds}
+                      disabled={saving}
+                      onChange={(e) => set("holdSeconds", e.target.value)}
+                      placeholder="According to your site procedure"
+                    />
+                  </Field>
+                )}
+                {draft.processType === "VAC_PACK" && (
+                  <>
+                    <Field
+                      label="Use-by date"
+                      hint="Use the validated site shelf life. SafeStack does not generate or extend it."
+                    >
+                      <input
+                        type="date"
+                        min={draft.checkedAtLocal.slice(0, 10)}
+                        value={draft.useBy}
+                        disabled={saving}
+                        onChange={(e) => set("useBy", e.target.value)}
+                        required
+                      />
+                    </Field>
+                    {Object.entries(PACKING_CHECKS).map(([key, label]) => (
+                      <Field label={label} key={key}>
+                        <select
+                          value={draft.packingChecks[key] || ""}
+                          disabled={saving}
+                          onChange={(e) =>
+                            set("packingChecks", {
+                              ...draft.packingChecks,
+                              [key]: e.target.value,
+                            })
+                          }
+                          required
+                        >
+                          <option value="">Choose answer</option>
+                          <option value="YES">Yes</option>
+                          <option value="NO">No · action required</option>
+                        </select>
+                      </Field>
+                    ))}
+                  </>
+                )}
+                <div className="hc-wide cook-controls">
+                  <h3>Connected HACCP controls</h3>
+                  {matching.length ? (
+                    matching.map((m) => (
+                      <div className="hc-inset" key={m.id}>
+                        <strong>{m.name}</strong>
+                        <p>
+                          {m.businessProcedure ||
+                            "Site procedure still needs completing."}
+                        </p>
+                        <p>
+                          <strong>Full limit:</strong>{" "}
+                          {m.limitText || "Not documented"}
+                        </p>
+                        <p className="hc-muted">
+                          {m.limitMin !== "" && m.limitMin != null
+                            ? `Minimum ${m.limitMin}${m.limitUnit} · `
+                            : ""}
+                          {m.limitMax !== "" && m.limitMax != null
+                            ? `Maximum ${m.limitMax}${m.limitUnit} · `
+                            : ""}
+                          {m.monitoringProcessType === "COOLING"
+                            ? `Cooling within ${m.processTimeLimitMinutes || "not set"} minutes`
+                            : m.processHoldSeconds !== ""
+                              ? `Hold for ${m.processHoldSeconds || "not set"} seconds`
+                              : ""}
+                        </p>
+                      </div>
+                    ))
+                  ) : (
+                    <Notice tone="warn">
+                      No control is connected to this process and equipment. You
+                      can record the check; it will not mark an unrelated HACCP
+                      control as complete.{" "}
+                      {manager && onOpenCcp && (
+                        <button
+                          type="button"
+                          className="hc-button"
+                          disabled={saving}
+                          onClick={onOpenCcp}
+                        >
+                          Set up connection in CCPs
+                        </button>
+                      )}
+                    </Notice>
+                  )}
+                </div>
+                {!(
+                  draft.processType === "COOLING" &&
+                  draft.processStage === "START"
+                ) && (
+                  <Field
+                    label="Was the full site procedure followed?"
+                    wide
+                    hint="Include all time, temperature and other requirements shown in the documented control."
+                  >
+                    <select
+                      value={draft.fullProcedure}
+                      disabled={saving}
+                      onChange={(e) => set("fullProcedure", e.target.value)}
+                      required
+                    >
+                      <option value="">Choose answer</option>
+                      <option value="YES">
+                        Yes · checked for this batch / event
+                      </option>
+                      <option value="NO">No · record the action taken</option>
+                    </select>
+                  </Field>
+                )}
+                <Field label="Notes (optional)" wide>
+                  <textarea
+                    rows="2"
+                    value={draft.notes}
+                    disabled={saving}
+                    onChange={(e) => set("notes", e.target.value)}
+                  />
+                </Field>
+                {(preview?.result === "FAIL" ||
+                  draft.fullProcedure === "NO") && (
+                  <>
+                    <Notice tone="bad">
+                      This check needs corrective action. Record the actual
+                      reading and follow the site procedure; the failed
+                      observation will remain visible.
+                    </Notice>
+                    <Field label="Corrective action taken" wide>
+                      <textarea
+                        value={draft.corrective}
+                        disabled={saving}
+                        onChange={(e) => set("corrective", e.target.value)}
+                        required
+                      />
+                    </Field>
+                    <Field label="What happened to the food?">
+                      <select
+                        value={draft.disposition}
+                        disabled={saving}
+                        onChange={(e) => set("disposition", e.target.value)}
+                        required
+                      >
+                        <option value="">Choose action</option>
+                        <option>Held / isolated for assessment</option>
+                        <option>Further processing and recheck</option>
+                        <option>Discarded</option>
+                        <option>Manager assessed under site procedure</option>
+                      </select>
+                    </Field>
+                  </>
+                )}
+              </div>
+              {preview && (
+                <Notice tone={outcomeTone(preview.result)}>
+                  {outcomeName(preview.result)}
+                  {preview.result === "PASS"
+                    ? ". Applies to this named batch / event only."
+                    : ""}
+                </Notice>
+              )}
+              <Notice tone="bad">{error}</Notice>
+              {saving && (
+                <Notice tone={waiting ? "warn" : "info"}>
+                  {waiting
+                    ? "Still waiting for Firebase confirmation. Keep this page open; a second save is blocked."
+                    : "Saving this check…"}
+                </Notice>
+              )}
+              <div className="hc-actions cook-submit">
+                <button className="hc-button hc-primary" disabled={blocked}>
+                  {saving
+                    ? "Saving…"
+                    : draft.processType === "COOLING" &&
+                        draft.processStage === "START"
+                      ? "Save cooling start"
+                      : "Save check"}
+                </button>
+                <span className="hc-muted">
+                  Recorded by{" "}
+                  {typeof user === "string"
+                    ? user
+                    : user?.displayName || user?.name || "signed-in staff"}
                 </span>
               </div>
+            </form>
+          </section>
+        </>
+      )}
+      {tab === "history" && (
+        <section className="hc-panel">
+          <div className="hc-panel-head">
+            <div>
+              <p className="hc-eyebrow">Original evidence</p>
+              <h2>Recent checks</h2>
+              <p className="hc-muted">
+                Measurements, people, outcomes and control versions remain
+                attached to the original record.
+              </p>
             </div>
-
-            <div style={styles.divider} />
-
-            <div style={styles.row}>
-              <select
-                style={styles.select}
-                value={logType}
-                onChange={(e) => setLogType(e.target.value)}
-              >
-                {logTypeOptions.map((t) => (
-                  <option key={t.value} value={t.value}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
-
-              <input
-                style={styles.input}
-                type="text"
-                placeholder={selectedIsVacPack ? "Optional temp (°C)" : "Enter temp (°C)"}
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-              />
-            </div>
-
-            {selectedIsVacPack && (
-              <>
-                <div style={{ height: 10 }} />
-                <div style={styles.row}>
-                  <input
-                    style={styles.input}
-                    type="text"
-                    placeholder="Product (e.g. Pulled brisket, Pulled pork)"
-                    value={product}
-                    onChange={(e) => setProduct(e.target.value)}
-                  />
-                  <input
-                    style={styles.input}
-                    type="date"
-                    value={useBy}
-                    onChange={(e) => setUseBy(e.target.value)}
-                    title="Use-by date"
-                  />
-                </div>
-
-                <div style={{ height: 10 }} />
-                <div style={styles.row}>
-                  <label style={styles.checkboxWrap}>
-                    <input
-                      type="checkbox"
-                      checked={cooledBeforePack}
-                      onChange={(e) => setCooledBeforePack(e.target.checked)}
-                    />
-                    Cooled before packing
-                  </label>
-
-                  <label style={styles.checkboxWrap}>
-                    <input
-                      type="checkbox"
-                      checked={sealOk}
-                      onChange={(e) => setSealOk(e.target.checked)}
-                    />
-                    Seal OK
-                  </label>
-
-                  <label style={styles.checkboxWrap}>
-                    <input
-                      type="checkbox"
-                      checked={cleaned}
-                      onChange={(e) => setCleaned(e.target.checked)}
-                    />
-                    Cleaned after use
-                  </label>
-                </div>
-
-                <div style={styles.hint}>
-                  Tip: “Product + use-by + cooled before packing + seal OK” is your strongest EHO record.
-                </div>
-              </>
-            )}
-
-            <div style={{ height: 10 }} />
-            <textarea
-              style={styles.textarea}
-              placeholder="Notes (optional) e.g. moved to Tall Fridge, batch ref, any issues"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
-
-            <div style={styles.btnRow}>
-              <button style={styles.btnPrimary} onClick={addRecord} disabled={saving}>
-                {saving ? "Saving..." : "Add Record"}
-              </button>
-              <button style={styles.btn} onClick={resetView}>
-                Back
-              </button>
-            </div>
-
-            {!!err && <div style={styles.error}>{err}</div>}
-            {!!ok && <div style={styles.ok}>{ok}</div>}
-
-            <div style={styles.divider} />
-
-            <h3 style={{ margin: "0 0 12px", fontSize: 18, fontWeight: 900, color: "#0f172a" }}>
-              Previous Records
-            </h3>
-
-            {(selectedEquipment.records || [])
-              .slice()
-              .reverse()
-              .map((rec) => (
-                <div
-                  key={rec.id}
-                  style={styles.recordLine}
-                  onClick={() => viewRecord(selectedEquipment, rec)}
-                >
-                  <div style={{ fontWeight: 900, color: "#0f172a" }}>
-                    {renderRecordSummary(rec)}
-                  </div>
-                  <div style={styles.small}>
-                    {rec.date} {rec.time} • {rec.person}
-                  </div>
-                </div>
-              ))}
           </div>
-        )}
-
-        {/* RECORD VIEW */}
-        {viewingRecord && (
-          <div style={styles.panel}>
-            <h2 style={{ marginTop: 0, fontSize: 22, fontWeight: 900, color: "#0f172a" }}>
-              {viewingRecord.equipment.name} - Record
-            </h2>
-
-            <div style={styles.divider} />
-
-            <p><strong>Type:</strong> {viewingRecord.record.type || "—"}</p>
-            <p>
-              <strong>Value:</strong>{" "}
-              {viewingRecord.record.value
-                ? `${viewingRecord.record.value}${viewingRecord.record.unit ? ` ${viewingRecord.record.unit}` : ""}`
-                : "—"}
-            </p>
-
-            {viewingRecord.record?.meta?.product && (
-              <>
-                <p><strong>Product:</strong> {viewingRecord.record.meta.product}</p>
-                <p><strong>Use-by:</strong> {viewingRecord.record.meta.useBy || "—"}</p>
-                <p><strong>Cooled before pack:</strong> {String(!!viewingRecord.record.meta.cooledBeforePack)}</p>
-                <p><strong>Seal OK:</strong> {String(!!viewingRecord.record.meta.sealOk)}</p>
-                <p><strong>Cleaned after use:</strong> {String(!!viewingRecord.record.meta.cleaned)}</p>
-              </>
-            )}
-
-            {viewingRecord.record.notes && (
-              <p><strong>Notes:</strong> {viewingRecord.record.notes}</p>
-            )}
-
-            <p><strong>Date:</strong> {viewingRecord.record.date}</p>
-            <p><strong>Time:</strong> {viewingRecord.record.time}</p>
-            <p><strong>Recorded by:</strong> {viewingRecord.record.person}</p>
-
-            <button style={styles.btn} onClick={resetView}>
-              Back
+          {log.historyError && (
+            <Notice tone="bad">
+              Record history could not be loaded.{" "}
+              {manager && (
+                <details>
+                  <summary>Manager setup details</summary>
+                  {log.historyError}
+                  {firebaseIndexUrl(log.historyError) && (
+                    <p>
+                      <a
+                        href={firebaseIndexUrl(log.historyError)}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Open Firebase index setup
+                      </a>
+                    </p>
+                  )}
+                </details>
+              )}
+            </Notice>
+          )}
+          {!log.records.length && !log.historyError && (
+            <p>No new process checks recorded yet.</p>
+          )}
+          {log.records.map((r) => (
+            <details className="cook-history" key={r.id}>
+              <summary>
+                <span>
+                  <strong>{r.product}</strong>
+                  <small>
+                    {processName(r.processType)} · {r.batchRef} ·{" "}
+                    {formatDate(r.checkedAt)}
+                  </small>
+                </span>
+                <Badge tone={outcomeTone(r.result)}>
+                  {r.processStage === "START" && r.processState === "COMPLETE"
+                    ? "Cooling start · finished"
+                    : outcomeName(r.result)}
+                </Badge>
+              </summary>
+              <dl>
+                <dt>Equipment</dt>
+                <dd>{r.equipmentName}</dd>
+                <dt>Reading</dt>
+                <dd>
+                  {r.observedValue !== ""
+                    ? `${r.observedValue} ${r.unit}`
+                    : "Not recorded"}
+                </dd>
+                <dt>Recorded by</dt>
+                <dd>{r.completedBy}</dd>
+                {r.startedAt && (
+                  <>
+                    <dt>Cooling start</dt>
+                    <dd>
+                      {r.startTemperature}°C · {formatDate(r.startedAt)}
+                    </dd>
+                  </>
+                )}
+                {r.holdSeconds && (
+                  <>
+                    <dt>Hold time</dt>
+                    <dd>{r.holdSeconds} seconds</dd>
+                  </>
+                )}
+                {r.useBy && (
+                  <>
+                    <dt>Use-by</dt>
+                    <dd>{r.useBy}</dd>
+                  </>
+                )}
+                {r.packingChecks &&
+                  Object.entries(PACKING_CHECKS).map(([key, label]) => (
+                    <React.Fragment key={key}>
+                      <dt>{label}</dt>
+                      <dd>
+                        {r.packingChecks[key] === true
+                          ? "Yes"
+                          : r.packingChecks[key] === false
+                            ? "No"
+                            : "Not recorded"}
+                      </dd>
+                    </React.Fragment>
+                  ))}
+                <dt>Notes</dt>
+                <dd>{r.notes || "None"}</dd>
+                {r.correctiveActionTaken && (
+                  <>
+                    <dt>Corrective action</dt>
+                    <dd>
+                      {r.correctiveActionTaken} · {r.foodDisposition}
+                    </dd>
+                  </>
+                )}
+                <dt>Connected methods</dt>
+                <dd>
+                  {r.coveredMethods
+                    .map((m) => `${m.methodName}: ${m.result} — ${m.reason}`)
+                    .join("\n") || "No methods connected at the time"}
+                </dd>
+                <dt>Record reference</dt>
+                <dd className="cook-reference">{r.id}</dd>
+              </dl>
+            </details>
+          ))}
+          {log.pageError && <Notice tone="bad">{log.pageError}</Notice>}
+          {log.more && (
+            <button
+              className="hc-button"
+              onClick={log.loadMore}
+              disabled={log.paging}
+            >
+              {log.paging ? "Loading…" : "Load older checks"}
             </button>
-          </div>
-        )}
-      </div>
-    </div>
+          )}
+          <details className="cook-legacy">
+            <summary>
+              Earlier equipment records ({legacy.length}
+              {legacy.length === 80 ? "+" : ""} shown)
+            </summary>
+            <p className="hc-muted">
+              These historical records are retained. They are not
+              retrospectively assigned to newly connected controls.
+            </p>
+            {legacy.map((r, i) => (
+              <button
+                className="cook-legacy-row"
+                key={`${r.id}:${i}`}
+                onClick={() => setDetail(r)}
+              >
+                <strong>{r.meta?.product || r.equipmentName}</strong>
+                <span>
+                  {r.type} · {r.value || ""} {r.unit || ""} · {r.date} {r.time}{" "}
+                  · {r.completedBy}
+                </span>
+              </button>
+            ))}
+          </details>
+        </section>
+      )}
+      {detail && (
+        <section className="hc-panel">
+          <h2>Earlier record · {detail.equipmentName}</h2>
+          <p>
+            {detail.meta?.product || detail.type} · {detail.value || ""}{" "}
+            {detail.unit || ""}
+          </p>
+          <p>
+            {detail.date} {detail.time} · {detail.completedBy}
+          </p>
+          <p>{detail.notes || "No notes"}</p>
+          {detail.meta &&
+            Object.entries(detail.meta).map(([k, v]) => (
+              <p key={k}>
+                {k}: {String(v)}
+              </p>
+            ))}
+          <button className="hc-button" onClick={() => setDetail(null)}>
+            Close record
+          </button>
+        </section>
+      )}
+      {tab === "equipment" && manager && (
+        <section className="hc-panel">
+          <p className="hc-eyebrow">Manager controls</p>
+          <h2>Equipment shown to staff</h2>
+          <p className="hc-muted">
+            Remove equipment from new checks here, then restore it if needed.
+            Its records and open cooling batches remain available.
+          </p>
+          <Notice tone="bad">{eqError}</Notice>
+          {log.equipment.map((eq) => (
+            <div className="cook-equipment-row" key={eq.id}>
+              <div>
+                <strong>{eq.name}</strong>
+                <p>
+                  {eq.type} ·{" "}
+                  {eq.cookingEnabled === false
+                    ? "Removed from new checks"
+                    : "Available for staff"}
+                </p>
+              </div>
+              <button
+                className="hc-button"
+                disabled={!!eqBusy}
+                onClick={() => visibility(eq, eq.cookingEnabled === false)}
+              >
+                {eqBusy === eq.id
+                  ? "Saving…"
+                  : eq.cookingEnabled === false
+                    ? "Restore"
+                    : "Remove from this section"}
+              </button>
+            </div>
+          ))}
+          {!log.equipment.length && (
+            <p>Add the venue’s equipment in Add Equipment to begin.</p>
+          )}
+        </section>
+      )}
+    </section>
   );
-};
-
-export default CookingSection;
+}
