@@ -1,47 +1,311 @@
-// src/components/GoodsInSection.jsx
-import React, { useEffect, useMemo, useState } from "react";
-import { db } from "../firebase";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import Select from "react-select";
 import {
   collection,
   addDoc,
-  updateDoc,
-  doc,
   getDocs,
-  onSnapshot,
-  increment,
-  serverTimestamp,
   query,
   where,
-  writeBatch,
+  serverTimestamp,
 } from "firebase/firestore";
 import {
-  FaPlus,
-  FaTruckLoading,
-  FaIndustry,
-  FaBoxOpen,
-  FaExclamationTriangle,
-  FaTrashAlt,
-  FaCheckCircle,
-} from "react-icons/fa";
+  FiArrowLeft,
+  FiTruck,
+  FiPlus,
+  FiTrash2,
+  FiPackage,
+  FiCheck,
+  FiClock,
+  FiSearch,
+  FiRefreshCw,
+  FiUsers,
+  FiAlertTriangle,
+} from "react-icons/fi";
+import { db } from "../firebase";
+import useGoodsInData from "./useGoodsInData.js";
+import {
+  DELIVERY_DAYS,
+  MAX_DELIVERY_LINES,
+  canManageGoods,
+  cleanText,
+  freshGoodsDraft,
+  freshGoodsLine,
+  goodsDateLabel,
+  goodsDay,
+  goodsError,
+  normaliseName,
+  prepareGoodsDelivery,
+} from "./goodsInModel.js";
+import {
+  correctGoodsDate,
+  postGoodsDelivery,
+  toggleGoodsSupplierDay,
+} from "./goodsInStore.js";
+import "./GoodsInWorkspace.css";
 
-const DELIVERY_DAYS = [
-  { value: 1, label: "Mon" },
-  { value: 2, label: "Tue" },
-  { value: 3, label: "Wed" },
-  { value: 4, label: "Thu" },
-  { value: 5, label: "Fri" },
-  { value: 6, label: "Sat" },
-  { value: 0, label: "Sun" },
-];
+function Field({ label, hint, children, wide = false }) {
+  return (
+    <label className={`gi-field${wide ? " gi-wide" : ""}`}>
+      <span>{label}</span>
+      {children}
+      {hint && <small>{hint}</small>}
+    </label>
+  );
+}
+function Notice({ children, bad = false }) {
+  return (
+    <div
+      className={`gi-notice${bad ? " gi-bad" : ""}`}
+      role={bad ? "alert" : "status"}
+    >
+      {children}
+    </div>
+  );
+}
+function Check({ label, value, onChange, disabled }) {
+  return (
+    <div className="gi-check">
+      <div>
+        <strong>{label}</strong>
+        <small>Record what you checked on this delivery.</small>
+      </div>
+      <div className="gi-choice" role="group" aria-label={label}>
+        {[
+          ["YES", "All OK"],
+          ["PART", "Some rejected"],
+          ["NO", "All rejected"],
+        ].map(([key, text]) => (
+          <button
+            type="button"
+            disabled={disabled}
+            key={key}
+            aria-pressed={value === key}
+            onClick={() => onChange(key)}
+          >
+            {value === key && <FiCheck aria-hidden="true" />}
+            {text}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+const outcomeLabel = (record) =>
+  record.status === "rejected"
+    ? "Rejected · no stock added"
+    : record.status === "part-rejected"
+      ? "Part accepted"
+      : record.schemaVersion >= 2
+        ? "Added to stock"
+        : record.status || "Recorded";
 
-const toLocalDateInput = (date) => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
+function DeliveryHistoryCard({ record, site, user, isManager, onCorrected }) {
+  const [items, setItems] = useState(record.items || null),
+    [loading, setLoading] = useState(false),
+    [error, setError] = useState("");
+  const [editing, setEditing] = useState(false),
+    [date, setDate] = useState(record.deliveryDate || ""),
+    [reason, setReason] = useState(""),
+    [saving, setSaving] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  async function loadDetails(event) {
+    if (!event.currentTarget.open || items || loading) return;
+    setLoading(true);
+    setError("");
+    try {
+      const snap = await getDocs(
+        query(
+          collection(db, "goodsInLines"),
+          where("site", "==", site),
+          where("deliveryId", "==", record.id),
+        ),
+      );
+      if (alive.current)
+        setItems(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
+    } catch (e) {
+      if (alive.current) setError(goodsError(e));
+    } finally {
+      if (alive.current) setLoading(false);
+    }
+  }
+  async function saveDate(event) {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      await correctGoodsDate({ site, record, date, reason, user });
+      if (alive.current) {
+        setEditing(false);
+        await onCorrected();
+      }
+    } catch (e) {
+      if (alive.current) setError(goodsError(e));
+    } finally {
+      if (alive.current) setSaving(false);
+    }
+  }
+  return (
+    <article className="gi-history-card">
+      <div className="gi-card-heading">
+        <div>
+          <h3>{record.supplier || "Supplier not recorded"}</h3>
+          <p>
+            {goodsDateLabel(record.deliveryDate)} ·{" "}
+            {record.deliveryRef || "No reference"} · {record.lineCount || 0}{" "}
+            items
+          </p>
+        </div>
+        <span
+          className={`gi-badge${record.rejectedLineCount || record.status === "rejected" ? " gi-amber" : ""}`}
+        >
+          {outcomeLabel(record)}
+        </span>
+      </div>
+      <details onToggle={loadDetails}>
+        <summary>View delivery and checks</summary>
+        <div className="gi-meta">
+          <span>
+            Recorded by <strong>{record.createdBy || "Not recorded"}</strong>
+          </span>
+          {record.dateCorrectedBy && (
+            <span>
+              Date corrected by <strong>{record.dateCorrectedBy}</strong>
+              {record.dateCorrectionReason &&
+                ` · ${record.dateCorrectionReason}`}
+            </span>
+          )}
+        </div>
+        {record.receiptChecks ? (
+          <div className="gi-saved-checks">
+            {[
+              ["packaging", "Packaging"],
+              ["quality", "Products and condition"],
+              ["dates", "Dates and labels"],
+            ].map(([key, name]) => (
+              <span key={key}>
+                {name}:{" "}
+                <strong>
+                  {{ YES: "All OK", PART: "Some rejected", NO: "All rejected" }[
+                    record.receiptChecks[key]
+                  ] || "Not recorded"}
+                </strong>
+              </span>
+            ))}
+            {record.receiptChecks.correctiveAction && (
+              <p>Action: {record.receiptChecks.correctiveAction}</p>
+            )}
+          </div>
+        ) : (
+          <Notice>
+            This earlier receipt has no delivery-check answers recorded.
+          </Notice>
+        )}
+        {loading && <p className="gi-muted">Loading items…</p>}
+        {items && !items.length && (
+          <p className="gi-muted">No item detail was found for this receipt.</p>
+        )}
+        {items?.map((line, index) => (
+          <div className="gi-saved-line" key={line.id || index}>
+            <div>
+              <strong>{line.stockItemName || line.name || "Product"}</strong>
+              <small>
+                {line.quantity} {line.measurement || "unit"} ·{" "}
+                {line.location || "Location not recorded"}
+                {line.supplierBatch && ` · Batch ${line.supplierBatch}`}
+              </small>
+            </div>
+            <div>
+              <strong>
+                {line.outcome === "REJECT"
+                  ? "Rejected"
+                  : line.outcome === "ACCEPT"
+                    ? "Accepted"
+                    : "Recorded"}
+              </strong>
+              <small>
+                {line.useByDate
+                  ? `Use by ${goodsDateLabel(line.useByDate)}`
+                  : "Use-by not recorded"}
+                {line.temperature !== null &&
+                  line.temperature !== undefined &&
+                  ` · ${line.temperature}°C`}
+              </small>
+              {line.rejectionReason && (
+                <small className="gi-warning">{line.rejectionReason}</small>
+              )}
+            </div>
+          </div>
+        ))}
+        {record.notes && <p className="gi-notes">{record.notes}</p>}
+        {isManager && !editing && (
+          <button
+            type="button"
+            className="gi-button"
+            onClick={() => {
+              setDate(record.deliveryDate || "");
+              setEditing(true);
+            }}
+          >
+            Correct received date
+          </button>
+        )}
+        {editing && (
+          <form className="gi-date-correction" onSubmit={saveDate}>
+            <fieldset disabled={saving}>
+              <legend>Correct received date</legend>
+              <div className="gi-grid">
+                <Field label="Correct received date">
+                  <input
+                    type="date"
+                    required
+                    max={goodsDay()}
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                  />
+                </Field>
+                <Field label="Reason for correction">
+                  <input
+                    required
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    placeholder="Explain the date correction"
+                  />
+                </Field>
+              </div>
+              <p className="gi-muted">
+                Updates the linked receipt, batches and movement dates.
+                Quantities stay the same and the correction is recorded.
+              </p>
+              <div className="gi-actions">
+                <button className="gi-button gi-primary" type="submit">
+                  {saving ? "Saving…" : "Save date correction"}
+                </button>
+                <button
+                  className="gi-button"
+                  type="button"
+                  onClick={() => setEditing(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </fieldset>
+          </form>
+        )}
+        <p className="gi-reference">Receipt {record.id}</p>
+      </details>
+      {error && <Notice bad>{error}</Notice>}
+    </article>
+  );
+}
 
-const GoodsInSection = ({
+function GoodsInWorkspace({
   site,
   goBack,
   user,
@@ -49,1685 +313,1040 @@ const GoodsInSection = ({
   initialSupplier = "",
   openingMode = false,
   onDeliverySaved,
-}) => {
-  const today = toLocalDateInput(new Date());
-
-  const [stockItems, setStockItems] = useState([]);
-  const [equipment, setEquipment] = useState([]);
-  const [suppliers, setSuppliers] = useState([]);
-  const [goodsInRecords, setGoodsInRecords] = useState([]);
-  const [measurements, setMeasurements] = useState([]);
-
-const [locations, setLocations] = useState([]);
-
-const [deliveryStatuses, setDeliveryStatuses] = useState([]);
-const [goodsInFilter, setGoodsInFilter] = useState("30");
-const [editingGoodsInId, setEditingGoodsInId] = useState("");
-const [editedDeliveryDate, setEditedDeliveryDate] = useState("");
-const [dateUpdateSaving, setDateUpdateSaving] = useState(false);
-
-  const [supplier, setSupplier] = useState(initialSupplier || "");
-  const [deliveryRef, setDeliveryRef] = useState("");
-  const [deliveryDate, setDeliveryDate] = useState(initialDeliveryDate || today);
-  const [notes, setNotes] = useState("");
-  const [newSupplierName, setNewSupplierName] = useState("");
-  const [newSupplierDeliveryDays, setNewSupplierDeliveryDays] = useState([]);
-  const [scheduleExpanded, setScheduleExpanded] = useState(false);
-  const [scheduleSearch, setScheduleSearch] = useState("");
-  const [scheduleFilter, setScheduleFilter] = useState("all");
-  const [scheduleSaving, setScheduleSaving] = useState("");
-
-  const isManager =
-    ["manager", "admin"].includes((user?.role || "").toLowerCase()) ||
-    ["chris", "chloe"].includes((user?.name || user?.displayName || "").toLowerCase()) ||
-    ["christopher.wright@oaknsmkbbq.com"].includes((user?.email || "").toLowerCase());
-
-  const [lines, setLines] = useState([
-    {
-      id: crypto.randomUUID(),
-      mode: "existing",
-      stockItemId: "",
-      name: "",
-      quantity: "",
-      measurement: "unit",
-      location: "Ambient",
-      useByDate: "",
-      price: "",
-    },
-  ]);
-
-  const wrap = {
-    maxWidth: "1100px",
-    margin: "0 auto",
-    padding: "40px 20px",
-    fontFamily: "'Inter', sans-serif",
-    color: "#111",
-  };
-
-  const title = {
-    fontSize: 28,
-    fontWeight: 700,
-    marginBottom: 22,
-    textAlign: "center",
-  };
-
-  const card = {
-    background: "#fff",
-    borderRadius: 14,
-    padding: 18,
-    boxShadow: "0 2px 6px rgba(0,0,0,0.08)",
-    marginBottom: 18,
-  };
-
-  const sectionHeader = {
-    display: "flex",
-    alignItems: "center",
-    gap: 10,
-    fontWeight: 700,
-    fontSize: 16,
-    marginBottom: 14,
-  };
-
-  const row = {
-    display: "flex",
-    gap: 10,
-    flexWrap: "wrap",
-  };
-
-  const fieldWrap = {
-    display: "flex",
-    flexDirection: "column",
-    gap: 5,
-  };
-
-  const label = {
-    fontSize: 12,
-    fontWeight: 700,
-    color: "#374151",
-  };
-
-  const input = {
-    padding: "10px 12px",
-    border: "1px solid #e5e7eb",
-    borderRadius: 10,
-    fontSize: 14,
-    outline: "none",
-    minWidth: 180,
-    background: "#fff",
-  };
-
-  const smallInput = {
-    ...input,
-    padding: "8px 10px",
-    borderRadius: 8,
-    minWidth: 100,
-  };
-
-  const button = (bg = "#f3f4f6", fg = "#111") => ({
-    padding: "10px 14px",
-    borderRadius: 10,
-    border: "none",
-    cursor: "pointer",
-    backgroundColor: bg,
-    color: fg,
-    fontWeight: 700,
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 8,
-  });
-
-  const primaryBtn = button("#267a66", "#fff");
-  const blueBtn = button("#1b6858", "#fff");
-  const redBtn = button("#ef4444", "#fff");
-  const grayBtn = button();
-
-  const subtle = { fontSize: 13, color: "#6b7280" };
-
-  useEffect(() => {
-    if (initialDeliveryDate) setDeliveryDate(initialDeliveryDate);
-  }, [initialDeliveryDate]);
-
-  useEffect(() => {
-    if (initialSupplier) setSupplier(initialSupplier);
-  }, [initialSupplier]);
-
-  useEffect(() => {
-    if (!site) return;
-    const q = query(collection(db, "stockItems"), where("site", "==", site));
-    const unsub = onSnapshot(q, (snapshot) => {
-      setStockItems(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
-    return () => unsub();
-  }, [site]);
-
-  useEffect(() => {
-    if (!site) return;
-    const q = query(collection(db, "equipment"), where("site", "==", site));
-    const unsub = onSnapshot(q, (snapshot) => {
-      const rows = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setEquipment(
-        rows.filter(
-          (e) =>
-            e.type?.toLowerCase().includes("fridge") ||
-            e.type?.toLowerCase().includes("freezer")
-        )
-      );
-    });
-    return () => unsub();
-  }, [site]);
-
-  useEffect(() => {
-    if (!site) return;
-    const q = query(collection(db, "suppliers"), where("site", "==", site));
-    const unsub = onSnapshot(q, (snapshot) => {
-      setSuppliers(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
-    return () => unsub();
-  }, [site]);
-
-useEffect(() => {
-  if (!site) return;
-
-  const q = query(collection(db, "goodsIn"), where("site", "==", site));
-
-  const unsub = onSnapshot(q, (snapshot) => {
-    const rows = snapshot.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => {
-        const dateCompare = (b.deliveryDate || "").localeCompare(
-          a.deliveryDate || ""
-        );
-        if (dateCompare !== 0) return dateCompare;
-
-        const aTime = a.createdAt?.toMillis?.() || 0;
-        const bTime = b.createdAt?.toMillis?.() || 0;
-        return bTime - aTime;
-      });
-
-    setGoodsInRecords(rows);
-  });
-
-  return () => unsub();
-}, [site]);
-
-useEffect(() => {
-  if (!site) return;
-
-  const qOptions = query(
-    collection(db, "adminOptions"),
-    where("site", "==", site)
+}) {
+  const [draft, setDraft] = useState(() =>
+    freshGoodsDraft(initialDeliveryDate || goodsDay(), initialSupplier),
   );
-
-  const unsub = onSnapshot(qOptions, (snapshot) => {
-    const rows = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-
-    setMeasurements(
-      rows
-        .filter((r) => r.type === "measurements")
-        .sort((a, b) => (a.value || "").localeCompare(b.value || ""))
-    );
-
-    setLocations(
-      rows
-        .filter((r) => r.type === "locations")
-        .sort((a, b) => (a.value || "").localeCompare(b.value || ""))
-    );
-
-    setDeliveryStatuses(
-      rows
-        .filter((r) => r.type === "deliveryStatuses")
-        .sort((a, b) => (a.value || "").localeCompare(b.value || ""))
-    );
-  });
-
-  return () => unsub();
-}, [site]);
-
-const filteredGoodsInRecords = goodsInRecords.filter((record) => {
-  if (goodsInFilter === "all") return true;
-
-  const days = Number(goodsInFilter);
-  const recordDate = record.deliveryDate ? new Date(record.deliveryDate) : null;
-
-  if (!recordDate || Number.isNaN(recordDate.getTime())) return true;
-
-  const from = new Date();
-  from.setDate(from.getDate() - days);
-  from.setHours(0, 0, 0, 0);
-
-  return recordDate >= from;
-});
-
-  const scheduledSupplierCount = suppliers.filter(
-    (supplierRow) =>
-      Array.isArray(supplierRow.deliveryDays) &&
-      supplierRow.deliveryDays.length > 0
-  ).length;
-  const adHocSupplierCount = suppliers.length - scheduledSupplierCount;
-
-  const filteredScheduleSuppliers = useMemo(() => {
-    const search = scheduleSearch.trim().toLowerCase();
-
-    return suppliers
-      .filter((supplierRow) => {
-        const deliveryDays = Array.isArray(supplierRow.deliveryDays)
-          ? supplierRow.deliveryDays
-          : [];
-        const matchesSearch =
-          !search || (supplierRow.name || "").toLowerCase().includes(search);
-        const matchesFilter =
-          scheduleFilter === "all" ||
-          (scheduleFilter === "scheduled" && deliveryDays.length > 0) ||
-          (scheduleFilter === "ad-hoc" && deliveryDays.length === 0);
-
-        return matchesSearch && matchesFilter;
-      })
-      .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
-  }, [suppliers, scheduleSearch, scheduleFilter]);
-
-  const stockMap = useMemo(
-    () => Object.fromEntries(stockItems.map((item) => [item.id, item])),
-    [stockItems]
-  );
-
-  const normaliseStockName = (name) =>
-    (name || "").toString().trim().toLowerCase().replace(/\s+/g, " ");
-
-  const findExistingStockItem = (name) => {
-    const target = normaliseStockName(name);
-    return stockItems.find((item) => normaliseStockName(item.name) === target);
-  };
-
-  const updateLine = (lineId, field, value) => {
-    setLines((prev) =>
-      prev.map((line) => {
-        if (line.id !== lineId) return line;
-
-        const next = { ...line, [field]: value };
-
-        if (field === "stockItemId") {
-          const item = stockMap[value];
-          if (item) {
-            next.name = item.name || "";
-            next.measurement = item.measurement || "unit";
-            next.location = item.location || "Ambient";
-            next.price = item.price ?? "";
-          }
-        }
-
-        if (field === "mode") {
-          next.stockItemId = "";
-          next.name = "";
-          next.quantity = "";
-          next.measurement = "unit";
-          next.location = "Ambient";
-          next.useByDate = "";
-          next.price = "";
-        }
-
-        return next;
-      })
-    );
-  };
-
-  const addLine = () => {
-    setLines((prev) => [
-      ...prev,
-      {
-        id: crypto.randomUUID(),
-        mode: "existing",
-        stockItemId: "",
-        name: "",
-        quantity: "",
-        measurement: "unit",
-        location: "Ambient",
-        useByDate: "",
-        price: "",
-      },
-    ]);
-  };
-
-  const removeLine = (lineId) => {
-    setLines((prev) => prev.filter((line) => line.id !== lineId));
-  };
-
-  const createStockBatch = async ({
-    deliveryId,
-    stockItemId,
-    stockItemName,
-    quantity,
-    measurement,
-    supplier,
-    location,
-    dateReceived,
-    useByDate,
-    price,
-  }) => {
-    return addDoc(collection(db, "stockBatches"), {
-      deliveryId,
-      stockItemId,
-      stockItemName,
-      quantityReceived: Number(quantity),
-      quantityRemaining: Number(quantity),
-      measurement: measurement || "unit",
-      supplier: supplier || null,
-      location: location || null,
-      dateReceived: dateReceived || today,
-      useByDate: useByDate || null,
-      needsUseByReview: !useByDate,
-      price: price !== "" && price !== null && price !== undefined ? Number(price) : null,
-      source: "goods-in",
-      site,
-      status: "active",
-      createdAt: serverTimestamp(),
-      createdBy: user?.uid || null,
-    });
-  };
-
-  const addMovementRecord = async ({
-    deliveryId,
-    stockItemId,
-    stockItemName,
-    quantity,
-    measurement,
-    supplier,
-    location,
-    dateReceived,
-    useByDate,
-    price,
-  }) => {
-    return addDoc(collection(db, "stockMovements"), {
-      deliveryId,
-      stockItemId,
-      stockItemName,
-      type: "delivery",
-      quantity: Number(quantity),
-      measurement: measurement || "unit",
-      supplier: supplier || null,
-      location: location || null,
-      dateReceived: dateReceived || null,
-      useByDate: useByDate || null,
-      needsUseByReview: !useByDate,
-      price: price !== "" && price !== null && price !== undefined ? Number(price) : null,
-      source: "goods-in",
-      site,
-      createdAt: serverTimestamp(),
-      createdBy: user?.name || user?.displayName || user?.email || "Unknown",
-      createdByUid: user?.uid || user?.id || null,
-    });
-  };
-
-  const toggleNewSupplierDeliveryDay = (day) => {
-    setNewSupplierDeliveryDays((prev) =>
-      prev.includes(day)
-        ? prev.filter((value) => value !== day)
-        : [...prev, day].sort((a, b) => a - b)
-    );
-  };
-
-  const toggleSupplierDeliveryDay = async (supplierRow, day) => {
-    const currentDays = Array.isArray(supplierRow.deliveryDays)
-      ? supplierRow.deliveryDays.map(Number)
-      : [];
-    const nextDays = currentDays.includes(day)
-      ? currentDays.filter((value) => value !== day)
-      : [...currentDays, day].sort((a, b) => a - b);
-    const savingKey = `${supplierRow.id}_${day}`;
-
-    setScheduleSaving(savingKey);
-    setSuppliers((prev) =>
-      prev.map((row) =>
-        row.id === supplierRow.id ? { ...row, deliveryDays: nextDays } : row
-      )
-    );
-
-    try {
-      await updateDoc(doc(db, "suppliers", supplierRow.id), {
-        deliveryDays: nextDays,
-        updatedAt: serverTimestamp(),
-        updatedBy: user?.uid || user?.id || null,
+  const [tab, setTab] = useState("receive"),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [success, setSuccess] = useState("");
+  const [showSupplier, setShowSupplier] = useState(false),
+    [supplierName, setSupplierName] = useState(""),
+    [supplierAddress, setSupplierAddress] = useState(""),
+    [supplierBusy, setSupplierBusy] = useState(false);
+  const [supplierSearch, setSupplierSearch] = useState(""),
+    [scheduleBusy, setScheduleBusy] = useState(""),
+    [historySearch, setHistorySearch] = useState(""),
+    [historyFilter, setHistoryFilter] = useState("all");
+  const inFlight = useRef(false),
+    requestId = useRef(crypto.randomUUID()),
+    mounted = useRef(true),
+    scheduleLock = useRef(false),
+    errorBox = useRef(null);
+  const log = useGoodsInData(site, draft.deliveryDate),
+    isManager = canManageGoods(user);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (error)
+      errorBox.current?.scrollIntoView?.({
+        behavior: "smooth",
+        block: "center",
       });
-    } catch (error) {
-      console.error("Error updating supplier delivery schedule:", error);
-      setSuppliers((prev) =>
-        prev.map((row) =>
-          row.id === supplierRow.id
-            ? { ...row, deliveryDays: currentDays }
-            : row
-        )
-      );
-      alert("Failed to update this supplier's delivery schedule.");
-    } finally {
-      setScheduleSaving("");
-    }
-  };
-
-  const addSupplier = async () => {
-
-  const cleanName = newSupplierName.trim();
-
-  if (!cleanName) {
-
-    alert("Enter a supplier name.");
-
-    return;
-
-  }
-
-  const exists = suppliers.some(
-
-    (sup) => sup.name?.toLowerCase().trim() === cleanName.toLowerCase()
-
-  );
-
-  if (exists) {
-
-    alert("Supplier already exists.");
-
-    setSupplier(cleanName);
-
-    setNewSupplierName("");
-
-    return;
-
-  }
-
-  try {
-
-    await addDoc(collection(db, "suppliers"), {
-
-      name: cleanName,
-
-      site,
-
-      deliveryDays: newSupplierDeliveryDays,
-
-      createdAt: serverTimestamp(),
-
-      createdBy: user?.uid || null,
-
-    });
-
-    setSupplier(cleanName);
-
-    setNewSupplierName("");
-
-    setNewSupplierDeliveryDays([]);
-
-  } catch (error) {
-
-    console.error("Error adding supplier:", error);
-
-    alert("Failed to add supplier.");
-
-  }
-
-};
-
-  const saveGoodsIn = async () => {
-    if (!supplier || !deliveryDate) {
-      alert("Please choose supplier and delivery date.");
-      return;
-    }
-
-    const validLines = lines.filter((line) => {
-      const qtyOk = Number(line.quantity) > 0;
-      const hasItem = line.mode === "existing" ? !!line.stockItemId : !!line.name?.trim();
-      return qtyOk && hasItem;
-    });
-
-    if (!validLines.length) {
-      alert("Please add at least one valid delivery line.");
-      return;
-    }
-
-    try {
-      const deliveryDoc = await addDoc(collection(db, "goodsIn"), {
-        site,
-        supplier,
-        deliveryRef: deliveryRef || null,
-        deliveryDate,
-        notes: notes || null,
-        lineCount: validLines.length,
-        status: deliveryStatuses[0]?.value || "posted-to-stock",
-        createdAt: serverTimestamp(),
-        createdBy: user?.name || user?.displayName || user?.email || "Unknown",
-        createdByUid: user?.uid || user?.id || null,
-      });
-
-      for (const line of validLines) {
-        const qtyToAdd = Number(line.quantity);
-        let stockItemId = line.stockItemId;
-        let stockItemName = line.name?.trim();
-
-        const existing =
-          line.mode === "existing"
-            ? stockMap[line.stockItemId]
-            : findExistingStockItem(line.name);
-
-        const measurementToUse = existing?.measurement || line.measurement || "unit";
-        const locationToUse = existing?.location || line.location || "Ambient";
-
-        if (existing) {
-          stockItemId = existing.id;
-          stockItemName = existing.name;
-
-          await updateDoc(doc(db, "stockItems", existing.id), {
-            quantity: increment(qtyToAdd),
-            supplier: existing.supplier || supplier,
-            lastReceivedDate: deliveryDate,
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          const itemDoc = await addDoc(collection(db, "stockItems"), {
-            name: stockItemName,
-            quantity: qtyToAdd,
-            measurement: measurementToUse,
-            location: locationToUse,
-            supplier,
-            lastReceivedDate: deliveryDate,
-            haccpPoints: [],
-            site,
-            source: "goods-in",
-            createdAt: serverTimestamp(),
-            createdBy: user?.uid || null,
-            ...(line.price !== "" ? { price: Number(line.price) } : {}),
-          });
-
-          stockItemId = itemDoc.id;
-        }
-
-        await addDoc(collection(db, "goodsInLines"), {
-          deliveryId: deliveryDoc.id,
-          site,
-          supplier,
-          deliveryDate,
-          stockItemId,
-          stockItemName,
-          quantity: qtyToAdd,
-          measurement: measurementToUse,
-          location: locationToUse,
-          useByDate: line.useByDate || null,
-          needsUseByReview: !line.useByDate,
-          price: line.price !== "" ? Number(line.price) : null,
-          createdAt: serverTimestamp(),
-        });
-
-        await createStockBatch({
-          deliveryId: deliveryDoc.id,
-          stockItemId,
-          stockItemName,
-          quantity: qtyToAdd,
-          measurement: measurementToUse,
-          supplier,
-          location: locationToUse,
-          dateReceived: deliveryDate,
-          useByDate: line.useByDate || null,
-          price: line.price,
-        });
-
-        await addMovementRecord({
-          deliveryId: deliveryDoc.id,
-          stockItemId,
-          stockItemName,
-          quantity: qtyToAdd,
-          measurement: measurementToUse,
-          supplier,
-          location: locationToUse,
-          dateReceived: deliveryDate,
-          useByDate: line.useByDate || null,
-          price: line.price,
-        });
-      }
-
-      const savedDelivery = {
-        id: deliveryDoc.id,
-        supplier,
-        deliveryDate,
-      };
-
-      alert(
-        openingMode
-          ? "Goods in saved and stock updated. Returning to the opening checklist."
-          : "Goods in saved and stock updated."
-      );
-
-      setSupplier("");
-      setDeliveryRef("");
-      setDeliveryDate(today);
-      setNotes("");
-      setLines([
-        {
-          id: crypto.randomUUID(),
-          mode: "existing",
-          stockItemId: "",
-          name: "",
-          quantity: "",
-          measurement: "unit",
-          location: "Ambient",
-          useByDate: "",
-          price: "",
-        },
-      ]);
-
-      if (openingMode) {
-        if (onDeliverySaved) {
-          onDeliverySaved(savedDelivery);
-        } else {
-          goBack?.();
-        }
-      }
-    } catch (error) {
-      console.error("Error saving goods in:", error);
-      alert("Failed to save goods in.");
-    }
-  };
-
-  const startEditingDeliveryDate = (record) => {
-    setEditingGoodsInId(record.id);
-    setEditedDeliveryDate(record.deliveryDate || today);
-  };
-
-  const cancelEditingDeliveryDate = () => {
-    setEditingGoodsInId("");
-    setEditedDeliveryDate("");
-  };
-
-  const saveCorrectedDeliveryDate = async (record) => {
-    if (!isManager) {
-      alert("Only a manager can change a posted goods-in date.");
-      return;
-    }
-
-    const correctedDate = editedDeliveryDate;
-
-    if (!correctedDate) {
-      alert("Choose the correct received date.");
-      return;
-    }
-
-    if (correctedDate > today) {
-      alert("The received date cannot be in the future.");
-      return;
-    }
-
-    if (correctedDate === record.deliveryDate) {
-      cancelEditingDeliveryDate();
-      return;
-    }
-
-    const confirmed = window.confirm(
-      `Change ${record.supplier || "this delivery"} from ${record.deliveryDate || "no date"} to ${correctedDate}? This updates the linked stock history but does not change quantities.`
-    );
-
-    if (!confirmed) return;
-
-    setDateUpdateSaving(true);
-
-    try {
-      const relatedCollections = [
-        { name: "goodsInLines", dateField: "deliveryDate" },
-        { name: "stockBatches", dateField: "dateReceived" },
-        { name: "stockMovements", dateField: "dateReceived" },
-      ];
-
-      const relatedSnapshots = await Promise.all(
-        relatedCollections.map(({ name }) =>
-          getDocs(
-            query(
-              collection(db, name),
-              where("deliveryId", "==", record.id)
-            )
-          )
-        )
-      );
-
-      const affectedStockItemIds = [
-        ...new Set(
-          relatedSnapshots.flatMap((snapshot) =>
-            snapshot.docs
-              .map((entry) => entry.data().stockItemId)
-              .filter(Boolean)
-          )
+  }, [error]);
+  const stock = useMemo(() => log.data.stockItems || [], [log.data.stockItems]),
+    suppliers = useMemo(
+      () =>
+        [...(log.data.suppliers || [])].sort((a, b) =>
+          (a.name || "").localeCompare(b.name || ""),
         ),
-      ].filter((stockItemId) => stockMap[stockItemId]);
-
-      const latestReceivedDates = await Promise.all(
-        affectedStockItemIds.map(async (stockItemId) => {
-          const lineSnapshot = await getDocs(
-            query(
-              collection(db, "goodsInLines"),
-              where("stockItemId", "==", stockItemId)
-            )
-          );
-
-          const receivedDates = lineSnapshot.docs
-            .map((entry) => {
-              const line = entry.data();
-              if (line.site && line.site !== site) return null;
-
-              return line.deliveryId === record.id
-                ? correctedDate
-                : line.deliveryDate;
-            })
-            .filter(Boolean)
-            .sort((a, b) => a.localeCompare(b));
-
-          return {
-            stockItemId,
-            lastReceivedDate:
-              receivedDates[receivedDates.length - 1] || correctedDate,
-          };
-        })
+      [log.data.suppliers],
+    );
+  const equipment = log.data.equipment || [],
+    options = log.data.adminOptions || [];
+  const units = [
+    ...new Set(
+      [
+        "unit",
+        "kg",
+        "g",
+        "litre",
+        "ml",
+        "slice",
+        "portion",
+        ...options.filter((o) => o.type === "measurements").map((o) => o.value),
+        ...stock.map((item) => item.measurement),
+      ].filter(Boolean),
+    ),
+  ];
+  const locations = [
+    ...new Set(
+      [
+        "Ambient",
+        ...equipment
+          .filter((e) => /fridge|freezer/i.test(e.type || "") && !e.archived)
+          .map((e) => e.name || e.type),
+        ...options.filter((o) => o.type === "locations").map((o) => o.value),
+        ...draft.lines.map((line) => line.location),
+      ].filter(Boolean),
+    ),
+  ];
+  const productOptions = useMemo(() => {
+    const rows = stock
+      .map((item) => ({ value: item.id, label: item.name, item }))
+      .sort((a, b) => (a.label || "").localeCompare(b.label || ""));
+    const preferred = rows.filter(
+      (row) =>
+        normaliseName(row.item.supplier) === normaliseName(draft.supplier),
+    );
+    return preferred.length
+      ? [
+          { label: "From this supplier", options: preferred },
+          {
+            label: "Other products",
+            options: rows.filter((row) => !preferred.includes(row)),
+          },
+        ]
+      : rows;
+  }, [stock, draft.supplier]);
+  const bookedNames = new Set(
+    log.day.rows.map((row) => normaliseName(row.supplier)),
+  );
+  const weekday = new Date(`${draft.deliveryDate}T12:00:00Z`).getUTCDay();
+  const expected = suppliers.filter((s) =>
+    (s.deliveryDays || []).map(Number).includes(weekday),
+  );
+  const accepted = draft.lines.filter(
+      (line) => line.outcome === "ACCEPT",
+    ).length,
+    rejected = draft.lines.length - accepted;
+  const missingDates = draft.lines.filter(
+    (line) => line.outcome === "ACCEPT" && !line.useByDate,
+  ).length;
+  const set = (key, value) => setDraft((old) => ({ ...old, [key]: value }));
+  function setLine(id, key, value) {
+    setDraft((old) => ({
+      ...old,
+      lines: old.lines.map((line) =>
+        line.id === id ? { ...line, [key]: value } : line,
+      ),
+    }));
+  }
+  function chooseProduct(id, option) {
+    const item = option?.item;
+    setDraft((old) => ({
+      ...old,
+      lines: old.lines.map((line) =>
+        line.id !== id
+          ? line
+          : {
+              ...line,
+              stockItemId: item?.id || "",
+              name: item?.name || "",
+              measurement: item?.measurement || "unit",
+              location: item?.location || "Ambient",
+              price: item?.price ?? "",
+              storage: /freez/i.test(item?.location || "")
+                ? "FROZEN"
+                : /fridge|chill/i.test(item?.location || "")
+                  ? "CHILLED"
+                  : "AMBIENT",
+              temperature: "",
+              temperatureAcceptable: "",
+            },
+      ),
+    }));
+  }
+  function reset() {
+    requestId.current = crypto.randomUUID();
+    setDraft(
+      freshGoodsDraft(
+        openingMode ? initialDeliveryDate || goodsDay() : goodsDay(),
+        openingMode ? initialSupplier : "",
+      ),
+    );
+    setError("");
+  }
+  async function save(event) {
+    event.preventDefault();
+    if (inFlight.current || log.loading) return;
+    setError("");
+    setSuccess("");
+    let prepared;
+    try {
+      prepared = prepareGoodsDelivery({
+        site,
+        user,
+        draft,
+        stockItems: stock,
+        suppliers,
+      });
+    } catch (e) {
+      setError(goodsError(e));
+      return;
+    }
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      const result = await postGoodsDelivery({
+        id: requestId.current,
+        prepared,
+        user,
+      });
+      if (!mounted.current) return;
+      setSuccess(
+        `${prepared.supplier} delivery saved. ${prepared.acceptedLineCount} accepted item${prepared.acceptedLineCount === 1 ? "" : "s"} added to stock${prepared.rejectedLineCount ? `; ${prepared.rejectedLineCount} rejected item${prepared.rejectedLineCount === 1 ? "" : "s"} recorded separately` : ""}.`,
       );
-
-      const relatedWriteCount = relatedSnapshots.reduce(
-        (total, snapshot) => total + snapshot.size,
-        0
-      );
-      const totalWriteCount =
-        2 + relatedWriteCount + latestReceivedDates.length;
-
-      if (totalWriteCount > 500) {
-        throw new Error(
-          "This delivery has too many linked records to update safely in one batch."
+      reset();
+      if (openingMode) {
+        if (onDeliverySaved) onDeliverySaved(result);
+        else goBack?.();
+      }
+    } catch (e) {
+      if (mounted.current) setError(goodsError(e));
+    } finally {
+      inFlight.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+  async function addSupplier(event) {
+    event.preventDefault();
+    if (supplierBusy) return;
+    const name = cleanText(supplierName);
+    if (!name) {
+      setError("Enter a supplier name.");
+      return;
+    }
+    const existing = suppliers.find(
+      (s) => normaliseName(s.name) === normaliseName(name),
+    );
+    if (existing) {
+      set("supplier", existing.name);
+      setShowSupplier(false);
+      return;
+    }
+    setSupplierBusy(true);
+    setError("");
+    try {
+      await addDoc(collection(db, "suppliers"), {
+        site,
+        name,
+        address: cleanText(supplierAddress) || null,
+        deliveryDays: [],
+        createdAt: serverTimestamp(),
+        createdBy: user?.uid || user?.id || null,
+      });
+      if (mounted.current) {
+        set("supplier", name);
+        setShowSupplier(false);
+        setSupplierName("");
+        setSupplierAddress("");
+        setSuccess(
+          `${name} added. A manager can set its delivery days in Suppliers.`,
         );
       }
-
-      const batch = writeBatch(db);
-      const correctedBy =
-        user?.name || user?.displayName || user?.email || "Unknown";
-      const correctedByUid = user?.uid || user?.id || null;
-
-      batch.update(doc(db, "goodsIn", record.id), {
-        deliveryDate: correctedDate,
-        dateLastCorrectedFrom: record.deliveryDate || null,
-        dateCorrectedAt: serverTimestamp(),
-        dateCorrectedBy: correctedBy,
-        dateCorrectedByUid: correctedByUid,
-      });
-
-      relatedCollections.forEach((config, index) => {
-        relatedSnapshots[index].docs.forEach((entry) => {
-          batch.update(entry.ref, {
-            [config.dateField]: correctedDate,
-          });
-        });
-      });
-
-      latestReceivedDates.forEach(
-        ({ stockItemId, lastReceivedDate }) => {
-          batch.update(doc(db, "stockItems", stockItemId), {
-            lastReceivedDate,
-            updatedAt: serverTimestamp(),
-          });
-        }
-      );
-
-      const auditRef = doc(collection(db, "goodsInDateChanges"));
-      batch.set(auditRef, {
-        site,
-        deliveryId: record.id,
-        supplier: record.supplier || null,
-        fromDate: record.deliveryDate || null,
-        toDate: correctedDate,
-        changedAt: serverTimestamp(),
-        changedBy: correctedBy,
-        changedByUid: correctedByUid,
-      });
-
-      await batch.commit();
-
-      cancelEditingDeliveryDate();
-      alert(
-        "Received date updated everywhere. Stock quantities were not changed."
-      );
-    } catch (error) {
-      console.error("Error correcting goods-in date:", error);
-      alert(
-        "Failed to update the received date. Check your Firestore permissions and try again."
-      );
+    } catch (e) {
+      if (mounted.current) setError(goodsError(e));
     } finally {
-      setDateUpdateSaving(false);
+      if (mounted.current) setSupplierBusy(false);
     }
-  };
-
+  }
+  async function toggleDay(supplier, value) {
+    if (!isManager || scheduleLock.current) return;
+    scheduleLock.current = true;
+    setScheduleBusy(supplier.id);
+    setError("");
+    try {
+      await toggleGoodsSupplierDay({
+        site,
+        supplierId: supplier.id,
+        day: value,
+        user,
+      });
+    } catch (e) {
+      if (mounted.current) setError(goodsError(e));
+    } finally {
+      scheduleLock.current = false;
+      if (mounted.current) setScheduleBusy("");
+    }
+  }
+  function changeTab(next) {
+    setTab(next);
+    setError("");
+    if (next === "history" && !log.history.loaded) log.loadHistory(true);
+  }
+  const historyRows = log.history.rows.filter(
+    (record) =>
+      (!historySearch ||
+        normaliseName(
+          [
+            record.supplier,
+            record.deliveryRef,
+            record.notes,
+            ...(record.items || []).map(
+              (item) => `${item.stockItemName} ${item.supplierBatch || ""}`,
+            ),
+          ].join(" "),
+        ).includes(normaliseName(historySearch))) &&
+      (historyFilter === "all" ||
+        (historyFilter === "issues" &&
+          (record.rejectedLineCount > 0 || record.status === "rejected")) ||
+        (historyFilter === "today" && record.deliveryDate === goodsDay())),
+  );
   return (
-    <div style={wrap}>
-      <h2 style={title}>
-        Goods In — <span style={{ color: "#1b6858" }}>{site}</span>
-      </h2>
-
+    <section className="gi-workspace">
+      <header className="gi-header">
+        <div>
+          <p className="gi-eyebrow">KITCHEN & STOCK</p>
+          <h1>
+            Goods in<span>.</span>
+          </h1>
+          <p>Check deliveries, put stock away and keep a clear record.</p>
+        </div>
+        {goBack && (
+          <button
+            className="gi-button"
+            type="button"
+            onClick={goBack}
+            disabled={busy}
+          >
+            <FiArrowLeft aria-hidden="true" />
+            {openingMode ? "Back to checklist" : "Back"}
+          </button>
+        )}
+      </header>
       {openingMode && (
-        <div
-          style={{
-            ...card,
-            background: "#eff6ff",
-            border: "1px solid #bfdbfe",
-            color: "#1e3a8a",
-          }}
-        >
-          <div style={{ fontWeight: 800, marginBottom: 4 }}>
-            Opening checklist delivery reconciliation
-          </div>
-          <div style={{ fontSize: 13 }}>
-            Record the missed delivery for {deliveryDate}. After saving, you will
-            return to the opening checklist automatically.
-          </div>
+        <Notice>
+          <strong>
+            Opening checklist ·{" "}
+            {goodsDateLabel(initialDeliveryDate || draft.deliveryDate)}
+          </strong>
+          <p>
+            Book in the missed delivery here. Saving returns you to the
+            checklist automatically.
+          </p>
+        </Notice>
+      )}
+      <nav className="gi-tabs" aria-label="Goods in sections">
+        {[
+          ["receive", "Receive delivery", FiTruck],
+          ["history", "Delivery history", FiClock],
+          ["suppliers", "Suppliers", FiUsers],
+        ].map(([key, title, icon]) => (
+          <button
+            type="button"
+            key={key}
+            disabled={busy}
+            aria-current={tab === key ? "page" : undefined}
+            onClick={() => changeTab(key)}
+          >
+            {React.createElement(icon, { "aria-hidden": true })}
+            {title}
+          </button>
+        ))}
+      </nav>
+      {success && (
+        <Notice>
+          <FiCheck aria-hidden="true" /> {success}
+        </Notice>
+      )}
+      {Object.entries(log.errors)
+        .filter(([, value]) => value)
+        .map(([key, value]) => (
+          <Notice bad key={key}>
+            {key === "adminOptions"
+              ? "Custom units and locations could not be loaded. "
+              : ""}
+            {value}
+          </Notice>
+        ))}
+      {error && (
+        <div ref={errorBox}>
+          <Notice bad>{error}</Notice>
         </div>
       )}
-
-      <div style={card}>
-        <div style={sectionHeader}>
-          <FaTruckLoading color="#1b6858" />
-          Delivery details
-        </div>
-
-        <div style={row}>
-          <div style={{ ...fieldWrap, minWidth: 240 }}>
-            <label style={label}>Supplier</label>
-            <select
-              value={supplier}
-              onChange={(e) => setSupplier(e.target.value)}
-              style={{ ...input, minWidth: 240 }}
-            >
-              <option value="">Select supplier</option>
-              {suppliers.map((sup) => (
-                <option key={sup.id} value={sup.name}>
-                  {sup.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div style={fieldWrap}>
-            <label style={label}>Delivery date</label>
-            <input
-              type="date"
-              value={deliveryDate}
-              onChange={(e) => setDeliveryDate(e.target.value)}
-              disabled={openingMode && !!initialDeliveryDate}
-              style={{
-                ...input,
-                background:
-                  openingMode && initialDeliveryDate ? "#f1f5f9" : "#fff",
-              }}
-            />
-          </div>
-
-          <div style={{ ...fieldWrap, flex: 1, minWidth: 220 }}>
-            <label style={label}>Delivery note / invoice ref optional</label>
-            <input
-              type="text"
-              value={deliveryRef}
-              onChange={(e) => setDeliveryRef(e.target.value)}
-              placeholder="e.g. Brakes invoice 12345"
-              style={{ ...input, minWidth: "100%" }}
-            />
-          </div>
-        </div>
-
-        <div style={{ ...fieldWrap, marginTop: 10 }}>
-          <label style={label}>Notes optional</label>
-          <textarea
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Any delivery issues, substitutions, damaged items, etc."
-            style={{ ...input, width: "100%", minHeight: 70, resize: "vertical", boxSizing: "border-box" }}
-          />
-        </div>
-      </div>
-
-      <div style={card}>
-
-  <div style={sectionHeader}>
-
-    <FaIndustry color="#0891b2" />
-
-    Add new supplier
-
-  </div>
-
-  <div style={row}>
-
-    <input
-
-      type="text"
-
-      placeholder="Supplier name"
-
-      value={newSupplierName}
-
-      onChange={(e) => setNewSupplierName(e.target.value)}
-
-      style={{ ...input, flex: 1, minWidth: 260 }}
-
-    />
-
-    <button onClick={addSupplier} style={primaryBtn}>
-
-      <FaPlus />
-
-      Add supplier
-
-    </button>
-
-  </div>
-
-  {isManager && (
-    <div style={{ marginTop: 12 }}>
-      <div style={{ ...label, marginBottom: 7 }}>
-        Expected delivery days optional
-      </div>
-      <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-        {DELIVERY_DAYS.map((day) => {
-          const selected = newSupplierDeliveryDays.includes(day.value);
-          return (
-            <button
-              key={day.value}
-              type="button"
-              onClick={() => toggleNewSupplierDeliveryDay(day.value)}
-              style={selected ? blueBtn : grayBtn}
-            >
-              {day.label}
-            </button>
-          );
-        })}
-      </div>
-      <div style={{ ...subtle, marginTop: 7 }}>
-        These days are used by the next opening checklist to identify missing
-        deliveries.
-      </div>
-    </div>
-  )}
-
-</div>
-
-      {isManager && suppliers.length > 0 && (
-        <div style={card}>
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 12,
-              flexWrap: "wrap",
-            }}
-          >
+      {log.loading && (
+        <p className="gi-muted" role="status">
+          Loading products and suppliers…
+        </p>
+      )}
+      {tab === "receive" && (
+        <>
+          <div className="gi-stats">
             <div>
-              <div style={{ ...sectionHeader, marginBottom: 4 }}>
-                <FaIndustry color="#7c3aed" />
-                Supplier delivery schedules
-              </div>
-              <div style={subtle}>
-                {scheduledSupplierCount} scheduled · {adHocSupplierCount} ad-hoc
+              <span>Expected suppliers</span>
+              <strong>{expected.length}</strong>
+              <small>{goodsDateLabel(draft.deliveryDate)}</small>
+            </div>
+            <div>
+              <span>Deliveries recorded</span>
+              <strong>{log.day.ready ? log.day.rows.length : "—"}</strong>
+              <small>For the selected date</small>
+            </div>
+            <div>
+              <span>Expected suppliers not booked</span>
+              <strong>
+                {log.day.ready
+                  ? expected.filter(
+                      (s) => !bookedNames.has(normaliseName(s.name)),
+                    ).length
+                  : "—"}
+              </strong>
+              <small>Delivery exceptions are managed in Checklists</small>
+            </div>
+          </div>
+          {log.day.error && <Notice bad>{log.day.error}</Notice>}
+          {expected.length > 0 && (
+            <div className="gi-expected">
+              <span className="gi-muted">Expected on this date</span>
+              <div className="gi-actions">
+                {expected.map((s) => (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className={`gi-supplier-shortcut${draft.supplier === s.name ? " gi-selected" : ""}`}
+                    key={s.id}
+                    onClick={() => set("supplier", s.name)}
+                  >
+                    {bookedNames.has(normaliseName(s.name)) ? (
+                      <FiCheck aria-hidden="true" />
+                    ) : (
+                      <FiTruck aria-hidden="true" />
+                    )}
+                    {s.name}
+                    {bookedNames.has(normaliseName(s.name)) && (
+                      <small>Recorded</small>
+                    )}
+                  </button>
+                ))}
               </div>
             </div>
-
+          )}
+          {showSupplier && (
+            <form className="gi-panel gi-add-supplier" onSubmit={addSupplier}>
+              <h2>Add supplier</h2>
+              <fieldset disabled={supplierBusy}>
+                <div className="gi-grid">
+                  <Field label="Supplier name">
+                    <input
+                      required
+                      value={supplierName}
+                      onChange={(e) => setSupplierName(e.target.value)}
+                    />
+                  </Field>
+                  <Field label="Supplier address (optional)">
+                    <input
+                      value={supplierAddress}
+                      onChange={(e) => setSupplierAddress(e.target.value)}
+                    />
+                  </Field>
+                </div>
+                <div className="gi-actions">
+                  <button type="submit" className="gi-button gi-primary">
+                    {supplierBusy ? "Adding…" : "Add supplier"}
+                  </button>
+                  <button
+                    type="button"
+                    className="gi-button"
+                    onClick={() => setShowSupplier(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </fieldset>
+            </form>
+          )}
+          <form onSubmit={save} noValidate>
+            <fieldset className="gi-form-body" disabled={busy}>
+              <section className="gi-panel">
+                <div className="gi-section-heading">
+                  <span className="gi-step">1</span>
+                  <div>
+                    <h2>Delivery details</h2>
+                    <p>
+                      Choose the supplier and the date the goods actually
+                      arrived.
+                    </p>
+                  </div>
+                </div>
+                <div className="gi-grid gi-details-grid">
+                  <Field label="Supplier">
+                    <select
+                      value={draft.supplier}
+                      onChange={(e) => set("supplier", e.target.value)}
+                    >
+                      <option value="">Choose supplier</option>
+                      {suppliers.map((s) => (
+                        <option value={s.name} key={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Received date">
+                    <input
+                      type="date"
+                      max={goodsDay()}
+                      disabled={openingMode && !!initialDeliveryDate}
+                      value={draft.deliveryDate}
+                      onChange={(e) => set("deliveryDate", e.target.value)}
+                    />
+                  </Field>
+                  <Field label="Delivery / invoice reference (optional)">
+                    <input
+                      value={draft.deliveryRef}
+                      onChange={(e) => set("deliveryRef", e.target.value)}
+                      placeholder="e.g. INV-1048"
+                    />
+                  </Field>
+                </div>
+                <button
+                  className="gi-text-button"
+                  type="button"
+                  onClick={() => setShowSupplier(true)}
+                >
+                  <FiPlus aria-hidden="true" />
+                  Add a supplier
+                </button>
+              </section>
+              <section className="gi-panel">
+                <div className="gi-section-heading">
+                  <span className="gi-step">2</span>
+                  <div>
+                    <h2>What arrived?</h2>
+                    <p>
+                      Search existing products or add a new one. For a
+                      part-rejected product, use separate accepted and rejected
+                      rows.
+                    </p>
+                  </div>
+                </div>
+                <div className="gi-lines">
+                  {draft.lines.map((line, index) => (
+                    <article
+                      className={`gi-line${line.outcome === "REJECT" ? " gi-line-rejected" : ""}`}
+                      key={line.id}
+                    >
+                      <div className="gi-line-heading">
+                        <strong>
+                          <FiPackage aria-hidden="true" />
+                          Item {index + 1}
+                        </strong>
+                        <div className="gi-actions">
+                          <div
+                            className="gi-choice"
+                            role="group"
+                            aria-label={`Item ${index + 1} outcome`}
+                          >
+                            {[
+                              ["ACCEPT", "Accept"],
+                              ["REJECT", "Reject"],
+                            ].map(([key, title]) => (
+                              <button
+                                key={key}
+                                type="button"
+                                aria-pressed={line.outcome === key}
+                                onClick={() => setLine(line.id, "outcome", key)}
+                              >
+                                {title}
+                              </button>
+                            ))}
+                          </div>
+                          <button
+                            className="gi-icon-button"
+                            type="button"
+                            disabled={draft.lines.length === 1}
+                            aria-label={`Remove item ${index + 1}`}
+                            onClick={() =>
+                              setDraft((old) => ({
+                                ...old,
+                                lines: old.lines.filter(
+                                  (row) => row.id !== line.id,
+                                ),
+                              }))
+                            }
+                          >
+                            <FiTrash2 aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="gi-item-main">
+                        <div className="gi-field">
+                          <div className="gi-product-heading">
+                            <label htmlFor={`product-${line.id}`}>
+                              Product
+                            </label>
+                            <button
+                              type="button"
+                              className="gi-text-button"
+                              onClick={() =>
+                                setDraft((old) => ({
+                                  ...old,
+                                  lines: old.lines.map((row) =>
+                                    row.id === line.id
+                                      ? {
+                                          ...freshGoodsLine(),
+                                          id: line.id,
+                                          mode:
+                                            line.mode === "new"
+                                              ? "existing"
+                                              : "new",
+                                        }
+                                      : row,
+                                  ),
+                                }))
+                              }
+                            >
+                              {line.mode === "new"
+                                ? "Choose existing"
+                                : "+ New product"}
+                            </button>
+                          </div>
+                          {line.mode === "new" ? (
+                            <input
+                              id={`product-${line.id}`}
+                              value={line.name}
+                              placeholder="New product name"
+                              onChange={(e) =>
+                                setLine(line.id, "name", e.target.value)
+                              }
+                            />
+                          ) : (
+                            <Select
+                              inputId={`product-${line.id}`}
+                              className="gi-select"
+                              classNamePrefix="gi-product"
+                              options={productOptions}
+                              value={
+                                line.stockItemId
+                                  ? {
+                                      value: line.stockItemId,
+                                      label:
+                                        stock.find(
+                                          (item) =>
+                                            item.id === line.stockItemId,
+                                        )?.name || line.name,
+                                    }
+                                  : null
+                              }
+                              onChange={(option) =>
+                                chooseProduct(line.id, option)
+                              }
+                              isClearable
+                              isDisabled={busy || log.loading}
+                              placeholder="Search products…"
+                              noOptionsMessage={() =>
+                                "No products found. Add a new product."
+                              }
+                            />
+                          )}
+                        </div>
+                        <Field label="Quantity">
+                          <input
+                            inputMode="decimal"
+                            value={line.quantity}
+                            onChange={(e) =>
+                              setLine(line.id, "quantity", e.target.value)
+                            }
+                            placeholder="0"
+                          />
+                        </Field>
+                        <Field label="Unit">
+                          <select
+                            value={line.measurement}
+                            disabled={
+                              line.mode === "existing" && !!line.stockItemId
+                            }
+                            onChange={(e) =>
+                              setLine(line.id, "measurement", e.target.value)
+                            }
+                          >
+                            {units.map((unit) => (
+                              <option key={unit}>{unit}</option>
+                            ))}
+                          </select>
+                        </Field>
+                      </div>
+                      <div className="gi-grid gi-line-fields">
+                        <Field label="Put away in">
+                          <select
+                            value={line.location}
+                            onChange={(e) =>
+                              setLine(line.id, "location", e.target.value)
+                            }
+                          >
+                            {locations.map((location) => (
+                              <option key={location}>{location}</option>
+                            ))}
+                          </select>
+                        </Field>
+                        <Field label="Storage type">
+                          <select
+                            value={line.storage}
+                            onChange={(e) => {
+                              setLine(line.id, "storage", e.target.value);
+                              setLine(line.id, "temperatureAcceptable", "");
+                            }}
+                          >
+                            <option value="AMBIENT">Ambient</option>
+                            <option value="CHILLED">Chilled</option>
+                            <option value="FROZEN">Frozen</option>
+                          </select>
+                        </Field>
+                        <Field label="Use-by date if shown">
+                          <input
+                            type="date"
+                            value={line.useByDate}
+                            onChange={(e) =>
+                              setLine(line.id, "useByDate", e.target.value)
+                            }
+                          />
+                        </Field>
+                      </div>
+                      {line.storage !== "AMBIENT" && (
+                        <div className="gi-temperature">
+                          <Field label="Actual delivery temperature (°C)">
+                            <input
+                              inputMode="decimal"
+                              value={line.temperature}
+                              placeholder={
+                                line.storage === "FROZEN"
+                                  ? "e.g. -19"
+                                  : "e.g. 4"
+                              }
+                              onChange={(e) =>
+                                setLine(line.id, "temperature", e.target.value)
+                              }
+                            />
+                          </Field>
+                          <Field
+                            label="Meets your site delivery temperature procedure?"
+                            hint="Use your documented limit for this food. A reading alone is not an automatic pass."
+                          >
+                            <select
+                              value={line.temperatureAcceptable}
+                              onChange={(e) =>
+                                setLine(
+                                  line.id,
+                                  "temperatureAcceptable",
+                                  e.target.value,
+                                )
+                              }
+                            >
+                              <option value="">Choose outcome</option>
+                              <option value="YES">
+                                Yes · checked against our procedure
+                              </option>
+                              <option value="NO">No · reject this item</option>
+                            </select>
+                          </Field>
+                        </div>
+                      )}
+                      {line.outcome === "REJECT" && (
+                        <Field
+                          label="Why rejected and what happened to the goods?"
+                          wide
+                        >
+                          <textarea
+                            value={line.rejectionReason}
+                            onChange={(e) =>
+                              setLine(
+                                line.id,
+                                "rejectionReason",
+                                e.target.value,
+                              )
+                            }
+                            placeholder="e.g. Packaging damaged; returned to driver and supplier contacted."
+                          />
+                        </Field>
+                      )}
+                      <details className="gi-extra">
+                        <summary>Batch reference and price</summary>
+                        <div className="gi-grid">
+                          <Field label="Supplier batch / lot (optional)">
+                            <input
+                              value={line.supplierBatch}
+                              onChange={(e) =>
+                                setLine(
+                                  line.id,
+                                  "supplierBatch",
+                                  e.target.value,
+                                )
+                              }
+                            />
+                          </Field>
+                          <Field label="Price per unit (£, optional)">
+                            <input
+                              inputMode="decimal"
+                              value={line.price}
+                              onChange={(e) =>
+                                setLine(line.id, "price", e.target.value)
+                              }
+                            />
+                          </Field>
+                        </div>
+                      </details>
+                    </article>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="gi-button"
+                  disabled={draft.lines.length >= MAX_DELIVERY_LINES}
+                  onClick={() =>
+                    setDraft((old) => ({
+                      ...old,
+                      lines: [...old.lines, freshGoodsLine()],
+                    }))
+                  }
+                >
+                  <FiPlus aria-hidden="true" />
+                  Add another item
+                </button>
+              </section>
+              <section className="gi-panel">
+                <div className="gi-section-heading">
+                  <span className="gi-step">3</span>
+                  <div>
+                    <h2>Delivery checks</h2>
+                    <p>
+                      Confirm the checks you actually made before accepting the
+                      goods.
+                    </p>
+                  </div>
+                </div>
+                <Check
+                  label="Packaging intact and clean"
+                  value={draft.packaging}
+                  onChange={(value) => set("packaging", value)}
+                  disabled={busy}
+                />
+                <Check
+                  label="Correct products and acceptable condition"
+                  value={draft.quality}
+                  onChange={(value) => set("quality", value)}
+                  disabled={busy}
+                />
+                <Check
+                  label="Dates and labels checked"
+                  value={draft.dates}
+                  onChange={(value) => set("dates", value)}
+                  disabled={busy}
+                />
+                {["packaging", "quality", "dates"].some(
+                  (key) => draft[key] && draft[key] !== "YES",
+                ) && (
+                  <Field label="Action taken for failed delivery checks" wide>
+                    <textarea
+                      value={draft.correctiveAction}
+                      onChange={(e) => set("correctiveAction", e.target.value)}
+                      placeholder="Record the affected items, action taken and supplier contact."
+                    />
+                  </Field>
+                )}
+                <Field label="Delivery notes (optional)" wide>
+                  <textarea
+                    value={draft.notes}
+                    onChange={(e) => set("notes", e.target.value)}
+                    placeholder="Anything else the team needs to know"
+                  />
+                </Field>
+              </section>
+              {missingDates > 0 && (
+                <Notice>
+                  <FiAlertTriangle aria-hidden="true" /> {missingDates} accepted
+                  item{missingDates === 1 ? " has" : "s have"} no use-by date
+                  recorded. {missingDates === 1 ? "It will" : "They will"}{" "}
+                  appear in Stock for date review, as before.
+                </Notice>
+              )}
+              <div className="gi-save-bar">
+                <div>
+                  <strong>
+                    {accepted} accepted · {rejected} rejected
+                  </strong>
+                  <small>
+                    Recorded by{" "}
+                    {user?.name ||
+                      user?.displayName ||
+                      user?.email ||
+                      "Unknown"}{" "}
+                    · {site}
+                  </small>
+                </div>
+                <button
+                  className="gi-button gi-primary"
+                  type="submit"
+                  disabled={busy || log.loading || supplierBusy}
+                >
+                  {busy
+                    ? "Saving delivery…"
+                    : openingMode
+                      ? "Save & return to checklist"
+                      : "Save delivery"}
+                </button>
+              </div>
+            </fieldset>
+          </form>
+        </>
+      )}
+      {tab === "history" && (
+        <section className="gi-panel">
+          <div className="gi-card-heading">
+            <div>
+              <p className="gi-eyebrow">DELIVERY RECORDS</p>
+              <h2>Delivery history</h2>
+              <p>
+                Accepted goods, rejections and the checks recorded at receipt.
+              </p>
+            </div>
             <button
               type="button"
-              onClick={() => setScheduleExpanded((current) => !current)}
-              style={scheduleExpanded ? blueBtn : grayBtn}
+              className="gi-button"
+              disabled={log.history.loading}
+              onClick={() => log.loadHistory(true)}
             >
-              {scheduleExpanded ? "Hide schedules ▴" : "Manage schedules ▾"}
+              <FiRefreshCw aria-hidden="true" />
+              Refresh
             </button>
           </div>
-
-          {scheduleExpanded && (
-            <div style={{ marginTop: 16 }}>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 10,
-                  flexWrap: "wrap",
-                  marginBottom: 12,
-                }}
-              >
+          <div className="gi-history-tools">
+            <Field label="Search loaded deliveries">
+              <div className="gi-search">
+                <FiSearch aria-hidden="true" />
                 <input
-                  type="search"
-                  value={scheduleSearch}
-                  onChange={(event) => setScheduleSearch(event.target.value)}
-                  placeholder="Search suppliers"
-                  style={{ ...input, minWidth: 260, flex: "1 1 280px" }}
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  placeholder="Supplier, reference, product or batch"
                 />
-
-                <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-                  {[
-                    { value: "all", label: `All (${suppliers.length})` },
-                    {
-                      value: "scheduled",
-                      label: `Scheduled (${scheduledSupplierCount})`,
-                    },
-                    { value: "ad-hoc", label: `Ad-hoc (${adHocSupplierCount})` },
-                  ].map((filterOption) => (
+              </div>
+            </Field>
+            <Field label="Show">
+              <select
+                value={historyFilter}
+                onChange={(e) => setHistoryFilter(e.target.value)}
+              >
+                <option value="all">All deliveries</option>
+                <option value="today">Received today</option>
+                <option value="issues">With rejected items</option>
+              </select>
+            </Field>
+          </div>
+          <p className="gi-muted">
+            Searching {log.history.rows.length} loaded receipts. Load older
+            deliveries to search further back. Earlier receipts can be searched
+            by supplier and reference.
+          </p>
+          {log.history.error && <Notice bad>{log.history.error}</Notice>}
+          {historyRows.map((record) => (
+            <DeliveryHistoryCard
+              key={record.id}
+              record={record}
+              site={site}
+              user={user}
+              isManager={isManager}
+              onCorrected={() => log.loadHistory(true)}
+            />
+          ))}
+          {!historyRows.length &&
+            !log.history.loading &&
+            !log.history.error && (
+              <div className="gi-empty">
+                <FiTruck aria-hidden="true" />
+                <h3>No matching deliveries</h3>
+                <p>
+                  Saved receipts will appear here. Try another search or load
+                  older records.
+                </p>
+              </div>
+            )}
+          {log.history.loading && (
+            <p role="status" className="gi-muted">
+              Loading deliveries…
+            </p>
+          )}
+          {log.history.more && (
+            <button
+              type="button"
+              className="gi-button"
+              disabled={log.history.loading}
+              onClick={() => log.loadHistory()}
+            >
+              {log.history.loading ? "Loading…" : "Load older deliveries"}
+            </button>
+          )}
+        </section>
+      )}
+      {tab === "suppliers" && (
+        <section className="gi-panel">
+          <div className="gi-card-heading">
+            <div>
+              <p className="gi-eyebrow">YOUR SUPPLIERS</p>
+              <h2>Delivery schedules</h2>
+              <p>
+                Scheduled days tell the opening checklist which deliveries to
+                account for.
+              </p>
+            </div>
+            <span className="gi-badge">{suppliers.length} suppliers</span>
+          </div>
+          <Field label="Search suppliers">
+            <input
+              value={supplierSearch}
+              onChange={(e) => setSupplierSearch(e.target.value)}
+              placeholder="Supplier name"
+            />
+          </Field>
+          {!isManager && (
+            <p className="gi-muted">Ask a manager to change delivery days.</p>
+          )}
+          {suppliers
+            .filter((s) =>
+              normaliseName(s.name).includes(normaliseName(supplierSearch)),
+            )
+            .map((s) => (
+              <div className="gi-supplier-row" key={s.id}>
+                <div>
+                  <strong>{s.name}</strong>
+                  <small>
+                    {s.address || "Address not recorded"} ·{" "}
+                    {(s.deliveryDays || []).length
+                      ? "Scheduled delivery"
+                      : "Ad hoc delivery"}
+                  </small>
+                </div>
+                <div
+                  className="gi-days"
+                  role="group"
+                  aria-label={`${s.name} delivery days`}
+                >
+                  {DELIVERY_DAYS.map((day) => (
                     <button
-                      key={filterOption.value}
                       type="button"
-                      onClick={() => setScheduleFilter(filterOption.value)}
-                      style={
-                        scheduleFilter === filterOption.value ? blueBtn : grayBtn
-                      }
+                      aria-pressed={(s.deliveryDays || [])
+                        .map(Number)
+                        .includes(day.value)}
+                      disabled={!isManager || !!scheduleBusy}
+                      key={day.value}
+                      onClick={() => toggleDay(s, day.value)}
                     >
-                      {filterOption.label}
+                      {scheduleBusy === s.id ? "…" : day.label}
                     </button>
                   ))}
                 </div>
               </div>
-
-              <div style={{ ...subtle, marginBottom: 10 }}>
-                Click a day to turn it on or off. Blank rows are treated as ad-hoc
-                suppliers.
-              </div>
-
-              <div
-                style={{
-                  border: "1px solid #e5e7eb",
-                  borderRadius: 12,
-                  overflow: "auto",
-                  maxHeight: 430,
-                  background: "#fff",
-                }}
-              >
-                <div style={{ minWidth: 720 }}>
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "minmax(230px, 1fr) repeat(7, 58px)",
-                      alignItems: "center",
-                      minHeight: 44,
-                      padding: "0 10px",
-                      background: "#f8fafc",
-                      borderBottom: "1px solid #e5e7eb",
-                      position: "sticky",
-                      top: 0,
-                      zIndex: 2,
-                    }}
-                  >
-                    <div style={{ fontSize: 12, fontWeight: 900, color: "#475569" }}>
-                      Supplier
-                    </div>
-                    {DELIVERY_DAYS.map((day) => (
-                      <div
-                        key={day.value}
-                        style={{
-                          textAlign: "center",
-                          fontSize: 12,
-                          fontWeight: 900,
-                          color: "#475569",
-                        }}
-                      >
-                        {day.label}
-                      </div>
-                    ))}
-                  </div>
-
-                  {filteredScheduleSuppliers.length === 0 ? (
-                    <div style={{ padding: 18, textAlign: "center", ...subtle }}>
-                      No suppliers match this search or filter.
-                    </div>
-                  ) : (
-                    filteredScheduleSuppliers.map((supplierRow, index) => {
-                      const selectedDays = Array.isArray(supplierRow.deliveryDays)
-                        ? supplierRow.deliveryDays.map(Number)
-                        : [];
-
-                      return (
-                        <div
-                          key={supplierRow.id}
-                          style={{
-                            display: "grid",
-                            gridTemplateColumns:
-                              "minmax(230px, 1fr) repeat(7, 58px)",
-                            alignItems: "center",
-                            minHeight: 52,
-                            padding: "0 10px",
-                            background: index % 2 === 0 ? "#fff" : "#f8fafc",
-                            borderBottom:
-                              index === filteredScheduleSuppliers.length - 1
-                                ? "none"
-                                : "1px solid #eef2f7",
-                          }}
-                        >
-                          <div style={{ minWidth: 0, paddingRight: 10 }}>
-                            <div
-                              style={{
-                                fontWeight: 800,
-                                whiteSpace: "nowrap",
-                                overflow: "hidden",
-                                textOverflow: "ellipsis",
-                              }}
-                              title={supplierRow.name}
-                            >
-                              {supplierRow.name}
-                            </div>
-                            <div
-                              style={{
-                                fontSize: 11,
-                                marginTop: 2,
-                                color: selectedDays.length ? "#166534" : "#64748b",
-                              }}
-                            >
-                              {selectedDays.length
-                                ? `${selectedDays.length} day${
-                                    selectedDays.length === 1 ? "" : "s"
-                                  } scheduled`
-                                : "Ad-hoc"}
-                            </div>
-                          </div>
-
-                          {DELIVERY_DAYS.map((day) => {
-                            const selected = selectedDays.includes(day.value);
-                            const savingKey = `${supplierRow.id}_${day.value}`;
-                            const saving = scheduleSaving === savingKey;
-
-                            return (
-                              <div key={day.value} style={{ textAlign: "center" }}>
-                                <button
-                                  type="button"
-                                  aria-label={`${selected ? "Remove" : "Add"} ${
-                                    day.label
-                                  } delivery for ${supplierRow.name}`}
-                                  aria-pressed={selected}
-                                  disabled={saving}
-                                  onClick={() =>
-                                    toggleSupplierDeliveryDay(
-                                      supplierRow,
-                                      day.value
-                                    )
-                                  }
-                                  style={{
-                                    width: 36,
-                                    height: 34,
-                                    borderRadius: 9,
-                                    border: selected
-                                      ? "1px solid #7c3aed"
-                                      : "1px solid #e2e8f0",
-                                    background: selected ? "#7c3aed" : "#fff",
-                                    color: selected ? "#fff" : "#94a3b8",
-                                    fontWeight: 900,
-                                    fontSize: 15,
-                                    cursor: saving ? "wait" : "pointer",
-                                    opacity: saving ? 0.6 : 1,
-                                  }}
-                                  title={`${day.label}: ${
-                                    selected ? "scheduled" : "not scheduled"
-                                  }`}
-                                >
-                                  {selected ? "✓" : "·"}
-                                </button>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      <div style={card}>
-        <div style={sectionHeader}>
-          <FaBoxOpen color="#1d6d58" />
-          Delivery lines
-        </div>
-
-        <div style={{ display: "grid", gap: 12 }}>
-          {lines.map((line, index) => (
-            <div
-              key={line.id}
-              style={{
-                border: "1px solid #e5e7eb",
-                borderRadius: 12,
-                padding: 12,
-                background: "#f9fafb",
-              }}
-            >
-              <div style={{ ...row, alignItems: "flex-end" }}>
-                <div style={fieldWrap}>
-                  <label style={label}>Line type</label>
-                  <select
-                    value={line.mode}
-                    onChange={(e) => updateLine(line.id, "mode", e.target.value)}
-                    style={smallInput}
-                  >
-                    <option value="existing">Existing item</option>
-                    <option value="new">New item</option>
-                  </select>
-                </div>
-
-                {line.mode === "existing" ? (
-                  <div style={{ ...fieldWrap, flex: 1, minWidth: 240 }}>
-                    <label style={label}>Stock item</label>
-                    <select
-                      value={line.stockItemId}
-                      onChange={(e) => updateLine(line.id, "stockItemId", e.target.value)}
-                      style={{ ...smallInput, minWidth: "100%" }}
-                    >
-                      <option value="">Select item</option>
-                      {stockItems.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ) : (
-                  <div style={{ ...fieldWrap, flex: 1, minWidth: 240 }}>
-                    <label style={label}>New item name</label>
-                    <input
-                      type="text"
-                      value={line.name}
-                      onChange={(e) => updateLine(line.id, "name", e.target.value)}
-                      placeholder="e.g. White flour bap"
-                      style={{ ...smallInput, minWidth: "100%" }}
-                    />
-                  </div>
-                )}
-
-                <div style={fieldWrap}>
-                  <label style={label}>Qty</label>
-                  <input
-                    type="number"
-                    step={line.measurement === "kg" ? "0.1" : "1"}
-                    value={line.quantity}
-                    onChange={(e) => updateLine(line.id, "quantity", e.target.value)}
-                    style={smallInput}
-                  />
-                </div>
-
-                <div style={fieldWrap}>
-                  <label style={label}>Measurement</label>
-                  <select
-                    value={line.measurement}
-                    onChange={(e) => updateLine(line.id, "measurement", e.target.value)}
-                    style={smallInput}
-                    disabled={line.mode === "existing" && !!line.stockItemId}
-                  >
-{measurements.length === 0 ? (
-
-  <>
-
-    <option value="unit">Units</option>
-
-    <option value="slice">Slices</option>
-
-    <option value="portion">Portions</option>
-
-    <option value="kg">Kilograms</option>
-
-     <option value="ml">Milliliter</option>
-
-  </>
-
-) : (
-
-  measurements.map((m) => (
-
-    <option key={m.id} value={m.value}>
-
-      {m.value}
-
-    </option>
-
-  ))
-
-)}
-                  </select>
-                </div>
-
-                <div style={fieldWrap}>
-                  <label style={label}>Location</label>
-                  <select
-                    value={line.location}
-                    onChange={(e) => updateLine(line.id, "location", e.target.value)}
-                    style={{ ...smallInput, minWidth: 160 }}
-                    disabled={line.mode === "existing" && !!line.stockItemId}
-                  >
-{locations.length === 0 ? (
-
-  <>
-
-    <option value="Ambient">Ambient</option>
-
-    {equipment.map((eq) => (
-
-      <option key={eq.id} value={eq.name || eq.id}>
-
-        {eq.name || eq.type}
-
-      </option>
-
-    ))}
-
-  </>
-
-) : (
-
-  locations.map((loc) => (
-
-    <option key={loc.id} value={loc.value}>
-
-      {loc.value}
-
-    </option>
-
-  ))
-
-)}
-                  </select>
-                </div>
-
-                <div style={fieldWrap}>
-                  <label style={label}>Use-by date if shown</label>
-                  <input
-                    type="date"
-                    value={line.useByDate}
-                    onChange={(e) => updateLine(line.id, "useByDate", e.target.value)}
-                    style={{
-                      ...smallInput,
-                      borderColor: line.useByDate ? "#e5e7eb" : "#f59e0b",
-                      background: line.useByDate ? "#fff" : "#fffbeb",
-                    }}
-                  />
-                </div>
-
-                <div style={fieldWrap}>
-                  <label style={label}>Price optional</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={line.price}
-                    onChange={(e) => updateLine(line.id, "price", e.target.value)}
-                    placeholder="£"
-                    style={smallInput}
-                  />
-                </div>
-
-                <button
-                  onClick={() => removeLine(line.id)}
-                  style={redBtn}
-                  disabled={lines.length === 1}
-                  title="Remove line"
-                >
-                  <FaTrashAlt />
-                </button>
-              </div>
-
-              {!line.useByDate && (
-                <div style={{ marginTop: 8, color: "#92400e", fontSize: 13 }}>
-                  <FaExclamationTriangle /> No use-by date entered. This batch will be flagged for review.
-                </div>
-              )}
-
-              <div style={{ marginTop: 6, ...subtle }}>Line {index + 1}</div>
-            </div>
-          ))}
-        </div>
-
-        <div style={{ marginTop: 12, display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-          <button onClick={addLine} style={grayBtn}>
-            <FaPlus />
-            Add another line
-          </button>
-
-          <button onClick={saveGoodsIn} style={primaryBtn}>
-            <FaCheckCircle />
-            Save goods in & update stock
-          </button>
-        </div>
-      </div>
-
-      <div style={card}>
-
-        <div style={sectionHeader}>
-
-          <FaTruckLoading color="#1b6858" />
-
-          Recent goods in records
-
-        </div>
-
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-
-  {[
-
-    { label: "7 days", value: "7" },
-
-    { label: "30 days", value: "30" },
-
-    { label: "90 days", value: "90" },
-
-    { label: "All", value: "all" },
-
-  ].map((option) => (
-
-    <button
-
-      key={option.value}
-
-      onClick={() => setGoodsInFilter(option.value)}
-
-      style={goodsInFilter === option.value ? blueBtn : grayBtn}
-
-    >
-
-      {option.label}
-
-    </button>
-
-  ))}
-
-</div>
-
-        {filteredGoodsInRecords.length === 0 ? (
-
-          <div style={subtle}>No goods in records yet.</div>
-
-        ) : (
-
-          <div style={{ display: "grid", gap: 10 }}>
-
-            {filteredGoodsInRecords.slice(0, 100).map((record) => (
-
-              <div
-
-                key={record.id}
-
-                style={{
-
-                  border: "1px solid #e5e7eb",
-
-                  borderRadius: 12,
-
-                  padding: 12,
-
-                  background: "#f9fafb",
-
-                  display: "grid",
-
-                  gap: 4,
-
-                }}
-
-              >
-
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 10,
-                  }}
-                >
-
-                  <div style={{ fontWeight: 800 }}>
-
-                    {record.supplier || "Unknown supplier"}
-
-                  </div>
-
-                  {isManager && editingGoodsInId !== record.id && (
-
-                    <button
-                      type="button"
-                      onClick={() => startEditingDeliveryDate(record)}
-                      disabled={!!editingGoodsInId || dateUpdateSaving}
-                      style={{
-                        ...grayBtn,
-                        padding: "7px 10px",
-                        fontSize: 12,
-                        opacity:
-                          editingGoodsInId || dateUpdateSaving ? 0.55 : 1,
-                        cursor:
-                          editingGoodsInId || dateUpdateSaving
-                            ? "not-allowed"
-                            : "pointer",
-                      }}
-                    >
-                      Change date
-                    </button>
-
-                  )}
-
-                </div>
-
-                {editingGoodsInId === record.id ? (
-
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "end",
-                      gap: 8,
-                      flexWrap: "wrap",
-                      padding: 10,
-                      margin: "4px 0",
-                      borderRadius: 10,
-                      border: "1px solid #bfdbfe",
-                      background: "#eff6ff",
-                    }}
-                  >
-
-                    <div style={fieldWrap}>
-                      <label style={label}>Correct received date</label>
-                      <input
-                        type="date"
-                        value={editedDeliveryDate}
-                        max={today}
-                        onChange={(event) =>
-                          setEditedDeliveryDate(event.target.value)
-                        }
-                        disabled={dateUpdateSaving}
-                        style={{ ...smallInput, minWidth: 160 }}
-                      />
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => saveCorrectedDeliveryDate(record)}
-                      disabled={dateUpdateSaving}
-                      style={{
-                        ...blueBtn,
-                        padding: "8px 11px",
-                        opacity: dateUpdateSaving ? 0.65 : 1,
-                      }}
-                    >
-                      {dateUpdateSaving ? "Saving..." : "Save date"}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={cancelEditingDeliveryDate}
-                      disabled={dateUpdateSaving}
-                      style={{ ...grayBtn, padding: "8px 11px" }}
-                    >
-                      Cancel
-                    </button>
-
-                    <div style={{ ...subtle, flexBasis: "100%" }}>
-                      This updates the linked goods-in lines, batches, and stock
-                      movements. Quantities stay the same.
-                    </div>
-
-                  </div>
-
-                ) : (
-
-                  <div style={subtle}>
-
-                    Date: {record.deliveryDate || "—"} · Lines: {record.lineCount || 0}
-
-                  </div>
-
-                )}
-
-                <div style={subtle}>
-
-                  Ref: {record.deliveryRef || "No ref"} · Status: {record.status || "—"}
-
-                </div>
-
-                <div style={subtle}>
-
-                  Added by: {record.createdBy || "Unknown"}
-
-                </div>
-
-                {record.dateCorrectedAt && (
-
-                  <div style={{ ...subtle, color: "#175547" }}>
-
-                    Date last corrected by: {record.dateCorrectedBy || "Unknown"}
-
-                  </div>
-
-                )}
-
-                {record.notes && (
-
-                  <div style={{ ...subtle, marginTop: 4 }}>
-
-                    Notes: {record.notes}
-
-                  </div>
-
-                )}
-
-              </div>
-
             ))}
-
-          </div>
-
-        )}
-
-      </div>
-
-      <div style={card}>
-        <div style={sectionHeader}>
-          <FaIndustry color="#0891b2" />
-          How this links to stock
-        </div>
-
-        <div style={subtle}>
-          Saving goods in creates a goodsIn record, goodsInLines records, stockBatches records,
-          stockMovements records, and updates stockItems quantity. Missing use-by dates are still
-          flagged for dashboard review.
-        </div>
-      </div>
-
-      <div style={{ display: "flex", justifyContent: "center", marginTop: 18 }}>
-        <button onClick={goBack} style={grayBtn}>
-          Back
-        </button>
-      </div>
-    </div>
+          {!suppliers.length && (
+            <p className="gi-muted">
+              Add your first supplier from Receive delivery.
+            </p>
+          )}
+        </section>
+      )}
+    </section>
   );
-};
+}
 
-export default GoodsInSection;
+export default function GoodsInSection(props) {
+  return (
+    <GoodsInWorkspace
+      key={`${props.site}:${props.initialDeliveryDate || ""}:${props.initialSupplier || ""}`}
+      {...props}
+    />
+  );
+}
