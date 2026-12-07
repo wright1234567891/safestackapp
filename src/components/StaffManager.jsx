@@ -2540,11 +2540,8 @@ function StaffWorkspace({ goBack, user }) {
                 {filtered.map((s) => (
                   <div
                     key={s.id}
+                    className="sm-person-card"
                     style={{
-                      display: "grid",
-                      gridTemplateColumns: "1fr auto",
-                      gap: 12,
-                      alignItems: "center",
                       border: "1px solid #e5e7eb",
                       borderRadius: 14,
                       padding: 14,
@@ -3198,217 +3195,98 @@ function StaffWorkspace({ goBack, user }) {
                               {dayShifts.map((s) => {
                                 const mailto = emailShiftLink(s);
                                 return (
-                                  <div
-                                    key={s.id}
-                                    style={{
-                                      display: "grid",
-                                      gridTemplateColumns: "1fr auto",
-                                      gap: 12,
-                                      alignItems: "center",
-                                      border: "1px solid #e5e7eb",
-                                      borderRadius: 12,
-                                      padding: 12,
-                                      background: "#f7f9f4",
-                                    }}
-                                  >
-                                    <div style={{ minWidth: 0 }}>
-                                      <div
-                                        style={{
-                                          fontWeight: 650,
-                                          color: "#243b32",
-                                          fontSize: 14,
-                                        }}
-                                      >
+                                  <article className="sm-shift-card" key={s.id}>
+                                    <div className="sm-shift-details">
+                                      <h3 className="sm-shift-name">
                                         {s.staffName ||
                                           staffById.get(s.staffId)?.name ||
-                                          "Unknown"}{" "}
-                                        <span
-                                          style={{
-                                            ...roleChip(s.role),
-                                            marginLeft: 8,
-                                          }}
-                                        >
+                                          "Unknown"}
+                                      </h3>
+                                      <div className="sm-shift-badges">
+                                        <span className="sm-role-badge">
                                           {s.role || "Staff"}
                                         </span>
-                                        {s.status === "published" ? (
-                                          <span
-                                            style={{
-                                              ...chip("#eaf2e5", "#205f50"),
-                                              marginLeft: 8,
-                                            }}
-                                          >
-                                            Published
-                                          </span>
-                                        ) : (
-                                          <span
-                                            style={{
-                                              ...chip("#fef9c3", "#854d0e"),
-                                              marginLeft: 8,
-                                            }}
-                                          >
-                                            Draft
+                                        <span
+                                          className={`sm-shift-status ${s.status === "published" ? "sm-is-published" : "sm-is-draft"}`}
+                                        >
+                                          {s.status === "published"
+                                            ? "Published"
+                                            : "Draft"}
+                                        </span>
+                                      </div>
+                                      <div className="sm-shift-meta">
+                                        <span className="sm-shift-time">
+                                          {fmtTime(s.startAt)} –{" "}
+                                          {fmtTime(s.endAt)}
+                                        </span>
+                                        {s.location && (
+                                          <span className="sm-shift-location">
+                                            {s.location}
                                           </span>
                                         )}
                                       </div>
-                                      <div
-                                        style={{
-                                          fontSize: 12,
-                                          color: "#40564a",
-                                          marginTop: 4,
-                                        }}
-                                      >
-                                        {fmtTime(s.startAt)} –{" "}
-                                        {fmtTime(s.endAt)}
-                                        {s.location ? (
-                                          <span style={{ color: "#6c796c" }}>
-                                            {" "}
-                                            · {s.location}
-                                          </span>
-                                        ) : null}
-                                        {s.notes ? (
-                                          <span style={{ color: "#6c796c" }}>
-                                            {" "}
-                                            · {s.notes}
-                                          </span>
-                                        ) : null}
-                                      </div>
+                                      {s.notes && (
+                                        <p className="sm-shift-notes">
+                                          {s.notes}
+                                        </p>
+                                      )}
                                     </div>
-
                                     <div
-                                      style={{
-                                        display: "flex",
-                                        gap: 8,
-                                        flexWrap: "wrap",
-                                        justifyContent: "flex-end",
-                                      }}
+                                      className="sm-shift-actions"
+                                      role="group"
+                                      aria-label={`Shift actions for ${s.staffName || staffById.get(s.staffId)?.name || "staff member"}`}
                                     >
                                       <button
-                                        onClick={() => openEditShift(s)}
+                                        className="sm-button"
+                                        type="button"
                                         disabled={busy}
-                                        style={{
-                                          display: "inline-flex",
-                                          alignItems: "center",
-                                          gap: 8,
-                                          padding: "10px 12px",
-                                          borderRadius: 12,
-                                          border: "1px solid #e5e7eb",
-                                          background: "#fff",
-                                          cursor: busy
-                                            ? "not-allowed"
-                                            : "pointer",
-                                          fontWeight: 650,
-                                          color: "#243b32",
-                                          whiteSpace: "nowrap",
-                                        }}
+                                        onClick={() => openEditShift(s)}
                                       >
-                                        <FaPen /> Edit
+                                        <FaPen aria-hidden="true" />
+                                        Edit
                                       </button>
-
-                                      {s.status !== "published" ? (
-                                        <button
-                                          onClick={() =>
-                                            setShiftStatus(s.id, "published")
-                                          }
-                                          disabled={busy}
-                                          style={{
-                                            display: "inline-flex",
-                                            alignItems: "center",
-                                            gap: 8,
-                                            padding: "10px 12px",
-                                            borderRadius: 12,
-                                            border: "1px solid #1d6d58",
-                                            background: "#205f50",
-                                            cursor: busy
-                                              ? "not-allowed"
-                                              : "pointer",
-                                            fontWeight: 650,
-                                            color: "#fff",
-                                            whiteSpace: "nowrap",
-                                          }}
-                                        >
-                                          Publish
-                                        </button>
-                                      ) : (
-                                        <button
-                                          onClick={() =>
-                                            setShiftStatus(s.id, "draft")
-                                          }
-                                          disabled={busy}
-                                          style={{
-                                            display: "inline-flex",
-                                            alignItems: "center",
-                                            gap: 8,
-                                            padding: "10px 12px",
-                                            borderRadius: 12,
-                                            border: "1px solid #e5e7eb",
-                                            background: "#fff",
-                                            cursor: busy
-                                              ? "not-allowed"
-                                              : "pointer",
-                                            fontWeight: 650,
-                                            color: "#243b32",
-                                            whiteSpace: "nowrap",
-                                          }}
-                                        >
-                                          Unpublish
-                                        </button>
-                                      )}
-
+                                      <button
+                                        className={`sm-button ${s.status !== "published" ? "sm-primary" : ""}`}
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          setShiftStatus(
+                                            s.id,
+                                            s.status === "published"
+                                              ? "draft"
+                                              : "published",
+                                          )
+                                        }
+                                      >
+                                        {s.status === "published"
+                                          ? "Unpublish"
+                                          : "Publish"}
+                                      </button>
                                       {mailto ? (
                                         <a
+                                          className="sm-button"
                                           href={mailto}
-                                          style={{
-                                            display: "inline-flex",
-                                            alignItems: "center",
-                                            gap: 8,
-                                            padding: "10px 12px",
-                                            borderRadius: 12,
-                                            border: "1px solid #e5e7eb",
-                                            background: "#fff",
-                                            fontWeight: 650,
-                                            color: "#243b32",
-                                            whiteSpace: "nowrap",
-                                            textDecoration: "none",
-                                          }}
                                           title="Email this shift"
                                         >
-                                          <FaEnvelope /> Email
+                                          <FaEnvelope aria-hidden="true" />
+                                          Email
                                         </a>
                                       ) : (
-                                        <span
-                                          style={{
-                                            ...chip("#fff7ed", "#9a3412"),
-                                            height: 32,
-                                            alignSelf: "center",
-                                          }}
-                                        >
-                                          No email
+                                        <span className="sm-shift-no-email">
+                                          No email set
                                         </span>
                                       )}
-
                                       <button
-                                        onClick={() => removeShift(s.id)}
+                                        className="sm-button sm-delete-shift"
+                                        type="button"
                                         disabled={busy}
-                                        style={{
-                                          display: "inline-flex",
-                                          alignItems: "center",
-                                          gap: 8,
-                                          padding: "10px 12px",
-                                          borderRadius: 12,
-                                          border: "1px solid #e5e7eb",
-                                          background: "#fff",
-                                          cursor: busy
-                                            ? "not-allowed"
-                                            : "pointer",
-                                          fontWeight: 650,
-                                          color: "#b91c1c",
-                                          whiteSpace: "nowrap",
-                                        }}
+                                        onClick={() => removeShift(s.id)}
                                       >
-                                        <FaTrashAlt /> Delete
+                                        <FaTrashAlt aria-hidden="true" />
+                                        Delete
                                       </button>
                                     </div>
-                                  </div>
+                                  </article>
                                 );
                               })}
                             </div>
@@ -3420,7 +3298,13 @@ function StaffWorkspace({ goBack, user }) {
                 ) : null}
 
                 {rotaView === "grid" ? (
-                  <div style={{ marginTop: 14, overflowX: "auto" }}>
+                  <div
+                    className="sm-rota-grid-scroll"
+                    role="region"
+                    aria-label="Weekly team grid; scroll horizontally to view all days"
+                    tabIndex={0}
+                    style={{ marginTop: 14, overflowX: "auto" }}
+                  >
                     <div
                       style={{
                         minWidth: 980,

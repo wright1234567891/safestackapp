@@ -399,9 +399,6 @@
   .sm-section-top {
     margin-bottom: 17px;
   }
-  .sm-workspace > div > div > div[style*="grid-template-columns: 1fr auto"] {
-    grid-template-columns: 1fr !important;
-  }
 }
 .sm-absence-panel > .sm-field {
   margin: 17px 0;
@@ -451,9 +448,6 @@
   font-size: 12px;
   white-space: pre-wrap;
 }
-.sm-workspace span {
-  overflow-wrap: anywhere;
-}
 @media (max-width: 600px) {
   .sm-absence-fields {
     grid-template-columns: 1fr;
@@ -466,5 +460,162 @@
   }
   .sm-absence-panel > .sm-actions > button {
     flex: 1;
+  }
+}
+
+/* Shift details and actions wrap as complete groups, never as squeezed columns. */
+.sm-shift-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 16px;
+  border: 1px solid var(--sm-line);
+  border-radius: 11px;
+  background: #f7f9f4;
+}
+.sm-shift-details {
+  flex: 1 1 240px;
+  min-width: 0;
+  max-width: 100%;
+}
+.sm-workspace .sm-shift-name {
+  margin: 0 0 8px;
+  font-size: 15px;
+  line-height: 1.45;
+  font-weight: 650;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+.sm-shift-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+  margin: 0 0 10px;
+}
+.sm-shift-badges > span {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 5px 9px;
+  border-radius: 6px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.sm-role-badge {
+  background: #eef0ed;
+  color: #40564a;
+}
+.sm-is-published {
+  background: #eaf2e5;
+  color: #205f50;
+}
+.sm-is-draft {
+  background: #fbefd8;
+  color: #845c24;
+}
+.sm-shift-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px 13px;
+  font-size: 13px;
+  color: #40564a;
+}
+.sm-shift-time {
+  white-space: nowrap;
+  font-weight: 600;
+}
+.sm-shift-location {
+  min-width: 0;
+  overflow-wrap: break-word;
+  word-break: normal;
+  color: var(--sm-muted);
+}
+.sm-workspace .sm-shift-notes {
+  font-size: 12px;
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sm-shift-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  flex: 0 1 270px;
+  min-width: 0;
+  max-width: 100%;
+}
+.sm-shift-actions .sm-button {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 11px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.sm-shift-actions .sm-delete-shift {
+  color: #aa4037;
+}
+.sm-shift-no-email {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px;
+  font-size: 11px;
+  color: #8b6531;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: normal;
+  text-align: center;
+}
+.sm-person-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.sm-person-card > :first-child {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.sm-person-card > :last-child {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+.sm-rota-grid-scroll {
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+@media (max-width: 760px) {
+  .sm-shift-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+    padding: 14px;
+  }
+  .sm-shift-details,
+  .sm-shift-actions {
+    flex: 0 1 auto;
+    width: 100%;
+    max-width: none;
+  }
+  .sm-shift-actions {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr));
+  }
+  .sm-person-card > :first-child,
+  .sm-person-card > :last-child {
+    flex-basis: 100%;
+    width: 100%;
   }
 }
